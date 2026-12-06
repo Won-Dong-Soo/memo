@@ -40,6 +40,12 @@ struct SettingsView: View {
             .padding(.top, 30)
         }
         .background(backdrop)
+        .overlay(alignment: .topTrailing) {
+            // 창 우상단에 떠 있는 글래스 상태 컨트롤 (헤더 카드의 유리 위가 아닌 배경 위에 놓아 유리가 보이게 합니다).
+            StatusPill(isLoggedIn: auth.isLoggedIn)
+                .padding(.top, 12)
+                .padding(.trailing, 18)
+        }
         .frame(minWidth: 600, minHeight: 640)
         .onAppear {
             apiKeyDraft = settings.restAPIKey
@@ -55,7 +61,7 @@ struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.accentColor, Color.purple.opacity(0.85)],
+                            colors: [Color.accentColor, Color.accentColor.opacity(0.68)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -76,23 +82,9 @@ struct SettingsView: View {
             }
 
             Spacer()
-            statusPill
         }
         .padding(16)
         .memoGlassCard(cornerRadius: 24)
-    }
-
-    private var statusPill: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(auth.isLoggedIn ? Color.green : Color.orange)
-                .frame(width: 7, height: 7)
-            Text(auth.isLoggedIn ? L10n.t("로그인됨", "Signed in") : L10n.t("로그인 필요", "Sign-in required"))
-                .font(.system(size: 11, weight: .medium))
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
     }
 
     // MARK: - Cards
@@ -372,20 +364,16 @@ struct SettingsView: View {
         ZStack {
             Color(nsColor: .windowBackgroundColor)
             LinearGradient(
-                colors: [Color.accentColor.opacity(0.20), Color.purple.opacity(0.12), Color.clear],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [Color.white.opacity(0.045), Color.clear, Color.black.opacity(0.07)],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            Circle()
-                .fill(Color.cyan.opacity(0.12))
-                .frame(width: 380, height: 380)
-                .blur(radius: 100)
-                .offset(x: 240, y: -260)
-            Circle()
-                .fill(Color.orange.opacity(0.08))
-                .frame(width: 300, height: 300)
-                .blur(radius: 90)
-                .offset(x: -260, y: 300)
+            RadialGradient(
+                colors: [Color.accentColor.opacity(0.10), Color.clear],
+                center: .topLeading,
+                startRadius: 0,
+                endRadius: 560
+            )
         }
         .ignoresSafeArea()
     }
@@ -411,6 +399,36 @@ struct SettingsView: View {
             vaultMessage = L10n.t("볼트 본문을 클립보드에 복사했습니다.", "Copied the vaulted text to the clipboard.")
         } catch {
             vaultMessage = error.localizedDescription
+        }
+    }
+}
+
+/// 설정창 우상단 상태 캡슐. macOS 26+에서는 Liquid Glass, 이전에는 머티리얼 폴백.
+private struct StatusPill: View {
+    let isLoggedIn: Bool
+
+    var body: some View {
+        let content = HStack(spacing: 6) {
+            Circle()
+                .fill(isLoggedIn ? Color.green : Color.orange)
+                .frame(width: 7, height: 7)
+            Text(isLoggedIn ? L10n.t("로그인됨", "Signed in") : L10n.t("로그인 필요", "Sign-in required"))
+                .font(.system(size: 11, weight: .medium))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+
+        if #available(macOS 26.0, *) {
+            content.glassEffect(
+                .regular
+                    .tint(isLoggedIn ? Color.green.opacity(0.26) : Color.orange.opacity(0.26))
+                    .interactive(),
+                in: Capsule()
+            )
+        } else {
+            content.background(Capsule().fill(Color.primary.opacity(0.08)))
         }
     }
 }
