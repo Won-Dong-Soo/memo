@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject var store: OutboxStore
 
     let onLogin: () -> Void
+    let onReconsent: () -> Void
     let onLogout: () -> Void
     let onTestSend: () -> Void
     let onRetryAll: () -> Void
@@ -64,6 +65,13 @@ struct SettingsView: View {
                             } else {
                                 Button("카카오 로그인", action: onLogin)
                             }
+                        }
+                        HStack(spacing: 8) {
+                            Button("메시지 전송 권한 다시 받기", action: onReconsent)
+                                .controlSize(.small)
+                            Text("전송이 -402로 실패하면 동의항목을 켜고 이 버튼을 누르세요.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         if let error = auth.lastError {
                             Text(error)

@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 auth: auth,
                 store: store,
                 onLogin: { [weak self] in self?.login() },
+                onReconsent: { [weak self] in self?.reconsent() },
                 onLogout: { [weak self] in self?.auth.logout() },
                 onTestSend: { [weak self] in self?.sendTestNote() },
                 onRetryAll: { [weak self] in self?.pipeline.retryAll() }
@@ -170,6 +171,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? await Task.sleep(nanoseconds: 200_000_000)
             do {
                 try await auth.login(settings: settings)
+            } catch {
+                auth.report(error.localizedDescription)
+            }
+        }
+    }
+
+    private func reconsent() {
+        guard settings.isConfigured else {
+            auth.report("REST API 키를 먼저 저장하세요.")
+            return
+        }
+        showSettingsWindow()
+        Task {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            do {
+                try await auth.login(settings: settings, requestTalkScope: true)
             } catch {
                 auth.report(error.localizedDescription)
             }

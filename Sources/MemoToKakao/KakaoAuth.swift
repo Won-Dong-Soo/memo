@@ -40,7 +40,7 @@ final class KakaoAuth: ObservableObject {
         lastError = message
     }
 
-    func login(settings: AppSettings) async throws {
+    func login(settings: AppSettings, requestTalkScope: Bool = false) async throws {
         let key = settings.restAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw KakaoError.message("REST API 키를 먼저 저장하세요.") }
 
@@ -63,13 +63,18 @@ final class KakaoAuth: ObservableObject {
         self.server = server
         defer { self.server = nil }
 
-        var components = URLComponents(string: "https://kauth.kakao.com/oauth/authorize")
-        components?.queryItems = [
+        // scope를 지정하지 않으면 콘솔 [카카오 로그인] > [동의항목] 설정을 그대로 사용합니다.
+        // requestTalkScope는 이미 연결된 사용자에게 메시지 전송 권한을 추가 동의받을 때만 사용합니다.
+        var queryItems = [
             URLQueryItem(name: "client_id", value: key),
             URLQueryItem(name: "redirect_uri", value: settings.redirectURI),
             URLQueryItem(name: "response_type", value: "code")
-            // scope를 지정하지 않으면 콘솔 [카카오 로그인] > [동의항목] 설정을 그대로 사용합니다.
         ]
+        if requestTalkScope {
+            queryItems.append(URLQueryItem(name: "scope", value: "talk_message"))
+        }
+        var components = URLComponents(string: "https://kauth.kakao.com/oauth/authorize")
+        components?.queryItems = queryItems
         guard let url = components?.url else {
             throw KakaoError.message("인가 URL을 만들지 못했습니다.")
         }

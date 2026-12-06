@@ -59,7 +59,7 @@ enum KakaoDelivery {
                 throw KakaoSendError.unauthorized(message)
             }
             if body?.code == -402 {
-                throw KakaoSendError.failed("권한 부족: 카카오 콘솔 [카카오 로그인] > [동의항목]에서 '카카오톡 메시지 전송(talk_message)'을 켠 뒤 앱에서 다시 로그인하세요.")
+                throw KakaoSendError.failed("권한 부족: 카카오 콘솔 [카카오 로그인] > [동의항목]에서 '카카오톡 메시지 전송(talk_message)'을 켠 뒤 설정의 '메시지 전송 권한 다시 받기'를 누르세요.")
             }
             throw KakaoSendError.failed("카카오 전송 실패 (\(http.statusCode)): \(message)")
         }
