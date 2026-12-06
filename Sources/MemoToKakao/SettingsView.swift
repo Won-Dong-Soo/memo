@@ -46,6 +46,12 @@ struct SettingsView: View {
                 .padding(.top, 12)
                 .padding(.trailing, 18)
         }
+        .overlay(alignment: .topLeading) {
+            // 표준 신호등 버튼 뒤에 깔리는 글래스 캡슐. 버튼은 네이티브 그대로 동작합니다.
+            WindowControlsGlass()
+                .padding(.top, 6)
+                .padding(.leading, 6)
+        }
         .frame(minWidth: 600, minHeight: 640)
         .onAppear {
             apiKeyDraft = settings.restAPIKey
@@ -400,6 +406,26 @@ struct SettingsView: View {
         } catch {
             vaultMessage = error.localizedDescription
         }
+    }
+}
+
+/// 표준 윈도우 제어 버튼(신호등) 뒤에 깔리는 Liquid Glass 캡슐.
+/// 버튼 자체는 시스템이 그리므로 건드리지 않고, 뒤에 유리를 깔아 글래스 클러스터로 보이게 합니다.
+private struct WindowControlsGlass: View {
+    var body: some View {
+        Group {
+            if #available(macOS 26.0, *) {
+                Color.clear
+                    .frame(width: 68, height: 28)
+                    .glassEffect(.regular, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.10), radius: 4, y: 1)
+            } else {
+                Color.clear.frame(width: 68, height: 28)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
