@@ -8,11 +8,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var store: OutboxStore!
     private var auth: KakaoAuth!
     private var pipeline: DeliveryPipeline!
+    private var weeklyEcho: WeeklyEcho!
     private let hotkey = HotkeyManager()
     private var statusItem: NSStatusItem!
     private var summaryItem: NSMenuItem!
     private var capture: CapturePanelController!
     private var settingsWindow: NSWindow?
+    private var lastHotkeyAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMainMenu()
@@ -21,18 +23,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         auth = KakaoAuth()
         pipeline = DeliveryPipeline(store: store, auth: auth, settings: settings)
 
-        capture = CapturePanelController()
-        capture.onSubmit = { [weak self] text, sourceApp in
-            self?.handleCapture(text, sourceApp: sourceApp)
+        capture = CapturePanelController(settings: settings)
+        capture.onSubmit = { [weak self] text, context in
+            self?.handleCapture(text, context: context)
+        }
+
+        weeklyEcho = WeeklyEcho(store: store, settings: settings)
+        weeklyEcho.onCompose = { [weak self] summary in
+            guard let self else { return }
+            let note = self.store.enqueue(body: summary, frontApp: "MemoToKakao")
+            self.store.update(id: note.id) { $0.isWeekly = true }
+            Task { await self.pipeline.deliver(noteID: note.id) }
         }
 
         configureStatusItem()
 
         hotkey.onTrigger = { [weak self] in
-            Task { @MainActor in self?.capture.toggle() }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.capture.isVisible {
+                    self.capture.hide()
+                    return
+                }
+                // 보너스: 1.5초 안에 두 번 누르면 마지막 메모의 태그를 이어 씁니다.
+                let now = Date()
+                let isChaining = now.timeIntervalSince(self.lastHotkeyAt) < 1.5
+                self.lastHotkeyAt = now
+                if isChaining, let last = self.store.notes.first {
+                    let tags = last.tags.map { "#\($0) " }.joined()
+                    self.capture.show(prefill: tags)
+                } else {
+                    self.capture.show()
+                }
+            }
         }
         hotkey.register(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey))
         pipeline.start()
+        weeklyEcho.start()
 
         if !settings.isConfigured {
             showSettingsWindow()
@@ -41,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         pipeline.stop()
+        weeklyEcho.stop()
     }
 
     private func configureMainMenu() {
@@ -111,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        summaryItem.title = "대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)"
+        summaryItem.title = "오늘 \(store.todayCount)건 · 대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)"
     }
 
     @objc private func openCapture() {
@@ -144,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             let hosting = NSHostingView(rootView: view)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 600, height: 640),
+                contentRect: NSRect(x: 0, y: 0, width: 620, height: 720),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -153,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.contentView = hosting
             window.center()
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 560, height: 520)
+            window.contentMinSize = NSSize(width: 580, height: 600)
             settingsWindow = window
         }
 
@@ -194,13 +222,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func sendTestNote() {
-        handleCapture("테스트 메모 · MemoToKakao 연결 확인", sourceApp: "MemoToKakao")
+        handleCapture(
+            "테스트 메모 · MemoToKakao 연결 확인",
+            context: NoteContext(appName: "MemoToKakao", windowTitle: nil)
+        )
     }
 
-    private func handleCapture(_ text: String, sourceApp: String?) {
+    /// ⑩ 라우팅 → ⑪ 볼트 → ⑧ 아웃박스 → ③ Tier 0 전송의 단일 진입점.
+    private func handleCapture(_ text: String, context: NoteContext?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let note = store.enqueue(body: trimmed, frontApp: sourceApp)
+
+        let routed = ActionRouter.route(trimmed)
+        for action in routed.actions {
+            ActionLog.append(action)
+        }
+
+        let body = routed.body.isEmpty ? trimmed : routed.body
+        let isVault = VaultTag.isVault(body: trimmed)
+        let displayBody = isVault ? "🔒 볼트에 저장됨 (본문 숨김)" : body
+
+        let note = store.enqueue(body: displayBody, frontApp: context?.appName, context: context)
+        store.update(id: note.id) {
+            $0.tags = TagParser.tags(in: trimmed)
+            $0.linkOverride = routed.linkOverride
+            $0.isVault = isVault ? true : nil
+            $0.routedAction = routed.actions.isEmpty
+                ? nil
+                : routed.actions.map(\.kind).joined(separator: ",")
+        }
+
+        if isVault {
+            do {
+                try VaultStore.save(trimmed, id: note.id)
+            } catch {
+                store.report("볼트 저장 실패: \(error.localizedDescription)")
+                store.update(id: note.id) {
+                    $0.state = .failed
+                    $0.lastError = "볼트 저장 실패 — 전송하지 않았습니다."
+                }
+                return
+            }
+        }
+
         Task { await pipeline.deliver(noteID: note.id) }
     }
 }

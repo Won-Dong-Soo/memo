@@ -4,10 +4,14 @@ import AppKit
 final class CaptureViewModel: ObservableObject {
     @Published var text = ""
     @Published var focusToken = UUID()
+    @Published var isHolding = false
+    @Published var holdProgress: Double = 1
 
-    func prepareForShow() {
-        text = ""
+    func prepareForShow(prefill: String = "") {
+        text = prefill
         focusToken = UUID()
+        isHolding = false
+        holdProgress = 1
     }
 
     var charCount: Int { text.count }
@@ -38,6 +42,7 @@ struct CaptureRootView: View {
                 MemoTextEditor(
                     text: $model.text,
                     focusToken: model.focusToken,
+                    isHolding: model.isHolding,
                     onSubmit: onSubmit,
                     onCancel: onCancel
                 )
@@ -51,6 +56,18 @@ struct CaptureRootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // ⑥ 0.6초 언두 게이트: 이 사이 esc/⌘Z로 취소할 수 있습니다.
+            if model.isHolding {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: model.holdProgress)
+                        .progressViewStyle(.linear)
+                        .tint(Color.accentColor)
+                    Text("전송 중… esc 또는 ⌘Z로 취소")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
 
             HStack(spacing: 8) {
                 if let tag = model.tags.first {
@@ -82,6 +99,7 @@ struct CaptureRootView: View {
 struct MemoTextEditor: NSViewRepresentable {
     @Binding var text: String
     let focusToken: UUID
+    let isHolding: Bool
     let onSubmit: () -> Void
     let onCancel: () -> Void
 
@@ -143,6 +161,7 @@ struct MemoTextEditor: NSViewRepresentable {
 
         textView.onSubmit = onSubmit
         textView.onCancel = onCancel
+        textView.isHolding = isHolding
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -166,11 +185,18 @@ struct MemoTextEditor: NSViewRepresentable {
 final class MemoTextView: NSTextView {
     var onSubmit: (() -> Void)?
     var onCancel: (() -> Void)?
+    var isHolding = false
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
         if event.keyCode == 53 {
+            onCancel?()
+            return
+        }
+
+        // 언두 게이트 중에는 ⌘Z가 텍스트 실행 취소 대신 전송을 취소합니다.
+        if event.keyCode == 6, flags.contains(.command), isHolding {
             onCancel?()
             return
         }

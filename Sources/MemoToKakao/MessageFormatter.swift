@@ -20,10 +20,13 @@ enum MessageFormatter {
     static func format(note: Note, linkBase: String, frontApp: String?) -> FormattedMessage {
         var headerParts = ["📥 \(timeFormatter.string(from: note.createdAt))"]
         if let tag = note.tags.first { headerParts.append("#\(tag)") }
-        if let app = frontApp, !app.isEmpty { headerParts.append("via \(app)") }
+        if let app = frontApp ?? note.context?.appName, !app.isEmpty {
+            headerParts.append("via \(app)")
+        }
         let header = headerParts.joined(separator: " · ")
 
-        let normalized = note.body
+        let source = note.isVaultNote ? "🔒 볼트에 저장됨 (본문 숨김)" : note.body
+        let normalized = source
             .replacingOccurrences(of: "\r\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -34,19 +37,25 @@ enum MessageFormatter {
 
         if budget <= 2 {
             body = ""
-            overflow = normalized
-            truncated = true
+            overflow = note.isVaultNote ? nil : normalized
+            truncated = !note.isVaultNote
         } else if normalized.count > budget {
             body = String(normalized.prefix(budget - 1)) + "…"
-            overflow = normalized
-            truncated = true
+            overflow = note.isVaultNote ? nil : normalized
+            truncated = !note.isVaultNote
         }
 
         let text = body.isEmpty ? header : header + "\n" + body
-        let base = linkBase.hasSuffix("/") ? String(linkBase.dropLast()) : linkBase
+        let linkURL: String
+        if let override = note.linkOverride, !override.isEmpty {
+            linkURL = override
+        } else {
+            let base = linkBase.hasSuffix("/") ? String(linkBase.dropLast()) : linkBase
+            linkURL = base + "/" + note.id.uuidString
+        }
         return FormattedMessage(
             text: text,
-            linkURL: base + "/" + note.id.uuidString,
+            linkURL: linkURL,
             overflow: overflow,
             truncated: truncated
         )

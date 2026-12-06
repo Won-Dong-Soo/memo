@@ -81,6 +81,58 @@ enum SelfTest {
         check("idempotency key unique", created.idempotencyKey != second.idempotencyKey)
         check("pending excludes sent", recovered.pending.count == 1, "\(recovered.pending.count)")
 
+        // ⑩ 슬래시 커맨드 라우터
+        let routed = ActionRouter.route("/link https://example.com/x\n할 일 메모\n/todo 장보기")
+        check("router moves link out", routed.linkOverride == "https://example.com/x", routed.linkOverride ?? "nil")
+        check("router strips commands", routed.body == "할 일 메모", routed.body)
+        check("router records todo", routed.actions.first?.kind == "todo")
+
+        // ⑪ 프라이버시 볼트 태그
+        check("vault tag detected", VaultTag.isVault(body: "민감 #private"))
+        check("normal tag not vault", !VaultTag.isVault(body: "회의 #회의"))
+
+        // ⑫ 위클리 요약
+        var weeklyOne = Note(body: "마찰 마찰 마찰 #아이디어")
+        weeklyOne.state = .sent
+        var weeklyTwo = Note(body: "마찰 #할일")
+        weeklyTwo.state = .sent
+        let weeklySummary = WeeklyEcho.summary(notes: [weeklyOne, weeklyTwo], now: Date())
+        check("weekly summary generated", weeklySummary != nil)
+        check("weekly summary counts notes", weeklySummary?.contains("메모 2개") == true, weeklySummary ?? "nil")
+
+        // 링크 오버라이드 + 볼트 마스킹
+        var overrideNote = Note(body: "메모")
+        overrideNote.linkOverride = "https://example.com/x"
+        let overrideFormatted = MessageFormatter.format(
+            note: overrideNote,
+            linkBase: "https://example.com/n",
+            frontApp: nil
+        )
+        check("link override wins", overrideFormatted.linkURL == "https://example.com/x", overrideFormatted.linkURL)
+
+        var vaultNote = Note(body: "원문")
+        vaultNote.isVault = true
+        let vaultFormatted = MessageFormatter.format(
+            note: vaultNote,
+            linkBase: "https://example.com/n",
+            frontApp: nil
+        )
+        check(
+            "vault body masked",
+            vaultFormatted.text.contains("🔒") && !vaultFormatted.text.contains("원문"),
+            vaultFormatted.text
+        )
+
+        // ⑤ 로컬 미러 검색
+        let searchDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memotokakao-search-\(UUID().uuidString)")
+        let searchable = OutboxStore(directory: searchDirectory)
+        searchable.enqueue(body: "검색 가능한 메모 #태그", frontApp: "Xcode")
+        check("mirror search finds body", searchable.search("검색").count == 1)
+        check("mirror search finds tag", searchable.search("태그").count == 1)
+        check("mirror search misses", searchable.search("없는단어").isEmpty)
+        try? FileManager.default.removeItem(at: searchDirectory)
+
         try? FileManager.default.removeItem(at: directory)
 
         if failures == 0 {

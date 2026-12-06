@@ -14,6 +14,7 @@ struct SettingsView: View {
 
     @State private var apiKeyDraft = ""
     @State private var clientSecretDraft = ""
+    @State private var searchQuery = ""
 
     var body: some View {
         ScrollView {
@@ -94,7 +95,7 @@ struct SettingsView: View {
                         HStack {
                             Text("리다이렉트 URI")
                                 .frame(width: 100, alignment: .leading)
-                            TextField("memotokakao://oauth", text: $settings.redirectURI)
+                            TextField("http://127.0.0.1:8765/oauth", text: $settings.redirectURI)
                                 .textFieldStyle(.roundedBorder)
                         }
                         HStack {
@@ -114,11 +115,34 @@ struct SettingsView: View {
                 }
 
                 GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("커서 근처에 패널 표시 (접근성 권한 필요)", isOn: $settings.caretAnchoringEnabled)
+                        Toggle("컨텍스트 스니퍼 — 전면 앱·창 제목 기록", isOn: $settings.contextSnifferEnabled)
+                        Toggle("위클리 에코 — 일요일 21시 요약 전송", isOn: $settings.weeklyEchoEnabled)
+                        Toggle("카카오톡 자동 입력 (접근성 권한, 실험적)", isOn: $settings.kakaoAutomationEnabled)
+                        Text("자동 입력은 카카오톡에 열려 있는 대화방에 AX로 입력합니다. 실패하면 API 재시도 후 클립보드로 폴백합니다.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("#private/#vault 태그는 카톡으로 보내지 않고 로컬 암호화 볼트에 저장합니다. /link <url>, /todo <text>, /cal <text> 슬래시 커맨드를 지원합니다.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(6)
+                } label: {
+                    Label("캡처 동작", systemImage: "bolt")
+                }
+
+                GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("대기 \(store.pending.count)건")
                                 .font(.callout)
                             Text("· 전송 완료 \(store.sentCount)건")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Text("· 🔒 \(store.vaultCount)건")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -130,7 +154,7 @@ struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
-                        Text("전송 실패는 45초 간격으로 최대 5회 재시도하고, 이후에는 본문을 클립보드에 넣습니다. 모든 메모는 로컬 아웃박스에 먼저 저장됩니다.")
+                        Text("전송 실패는 2초·8초·30초·2분·10분 간격으로 최대 5회 재시도하고, 이후에는 본문을 클립보드에 넣고 알림을 띄웁니다. 모든 메모는 로컬 아웃박스에 먼저 저장됩니다.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -139,10 +163,43 @@ struct SettingsView: View {
                 } label: {
                     Label("로컬 아웃박스", systemImage: "tray.full")
                 }
+
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField("본문·태그·앱으로 검색", text: $searchQuery)
+                            .textFieldStyle(.roundedBorder)
+                        let hits = store.search(searchQuery)
+                        if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            if hits.isEmpty {
+                                Text("일치하는 메모가 없습니다.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(Array(hits.prefix(8))) { note in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(String(note.body.replacingOccurrences(of: "\n", with: " ").prefix(90)))
+                                            .font(.caption)
+                                            .lineLimit(2)
+                                        Text("\(MessageFormatter.timeFormatter.string(from: note.createdAt)) · \(note.state.rawValue)\(note.isVaultNote ? " · 🔒" : "")")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                        Text("로컬 미러 검색 · 액션 초안 \(ActionLog.read().count)건")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(6)
+                } label: {
+                    Label("기록 검색", systemImage: "magnifyingglass")
+                }
             }
             .padding(20)
         }
-        .frame(minWidth: 560, minHeight: 560)
+        .frame(minWidth: 580, minHeight: 600)
         .onAppear {
             apiKeyDraft = settings.restAPIKey
             clientSecretDraft = settings.clientSecret

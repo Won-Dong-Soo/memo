@@ -35,18 +35,51 @@ final class OutboxStore: ObservableObject {
     }
 
     var pending: [Note] { notes.filter(\.isPending) }
+
+    func report(_ message: String) {
+        lastError = message
+    }
     var sentCount: Int { notes.filter { $0.state == .sent }.count }
 
     func note(id: UUID) -> Note? { notes.first(where: { $0.id == id }) }
 
     @discardableResult
-    func enqueue(body: String, frontApp: String? = nil) -> Note {
+    func enqueue(body: String, frontApp: String? = nil, context: NoteContext? = nil) -> Note {
         var note = Note(body: body)
         note.tags = TagParser.tags(in: body)
         note.sourceApp = frontApp
+        note.context = context
         notes.insert(note, at: 0)
         save()
         return note
+    }
+
+    /// ⑤ 셀프챗 미러 검색: 로컬에 보관된 모든 메모를 본문·태그·컨텍스트로 찾습니다.
+    func search(_ query: String) -> [Note] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let lowered = trimmed.lowercased()
+        return notes.filter { note in
+            if note.body.lowercased().contains(lowered) { return true }
+            if note.tags.contains(where: { $0.lowercased().contains(lowered) }) { return true }
+            if let context = note.context {
+                if (context.appName ?? "").lowercased().contains(lowered) { return true }
+                if (context.windowTitle ?? "").lowercased().contains(lowered) { return true }
+            }
+            return false
+        }
+    }
+
+    var vaultCount: Int { notes.filter { $0.isVaultNote }.count }
+
+    var todayCount: Int {
+        let calendar = Calendar.current
+        return notes.filter { calendar.isDateInToday($0.createdAt) }.count
+    }
+
+    /// ④ 200자 예산: 잘린 메모의 전문을 항상 아카이브해 노트 링크에서 복원할 수 있게 합니다.
+    func archiveFullBody(_ text: String, for id: UUID) {
+        archiveOverflow(text, for: id)
     }
 
     func update(id: UUID, mutate: (inout Note) -> Void) {

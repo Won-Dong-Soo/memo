@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Combine
+import UserNotifications
 
 @MainActor
 final class DeliveryPipeline: ObservableObject {
@@ -12,6 +13,10 @@ final class DeliveryPipeline: ObservableObject {
     private var retryTimer: Timer?
     private var inFlight: Set<UUID> = []
 
+    /// ⑧ 지수 백오프: 2s, 8s, 30s, 2m, 10m
+    private let backoff: [TimeInterval] = [2, 8, 30, 120, 600]
+    private let maxAttempts = 5
+
     init(store: OutboxStore, auth: KakaoAuth, settings: AppSettings) {
         self.store = store
         self.auth = auth
@@ -20,7 +25,7 @@ final class DeliveryPipeline: ObservableObject {
 
     func start() {
         retryTimer?.invalidate()
-        retryTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
+        retryTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.retryDue() }
         }
     }
@@ -32,7 +37,7 @@ final class DeliveryPipeline: ObservableObject {
 
     func retryDue() {
         let now = Date()
-        for note in store.pending where note.attempts < 5 {
+        for note in store.pending where note.attempts < maxAttempts {
             if let next = note.nextAttemptAt, next > now { continue }
             Task { await deliver(noteID: note.id) }
         }
@@ -54,14 +59,13 @@ final class DeliveryPipeline: ObservableObject {
             linkBase: settings.linkBase,
             frontApp: current.sourceApp
         )
-        if formatted.truncated, let overflow = formatted.overflow {
-            store.archiveOverflow(overflow, for: noteID)
+        if !current.isVaultNote {
+            // ④ 전문 아카이브 — 잘렸든 아니든 로컬에 남겨 노트 링크에서 복원할 수 있게 합니다.
+            store.archiveFullBody(current.body, for: noteID)
         }
 
         guard settings.isConfigured, auth.isLoggedIn else {
-            copyToClipboard(formatted.text)
-            store.markManual(id: noteID, reason: "카카오 로그인 전 — 클립보드에 복사했습니다.")
-            lastStatus = "로그인 전 · 클립보드 복사됨"
+            fallbackToClipboard(noteID: noteID, text: formatted.text, reason: "카카오 로그인 전")
             return
         }
 
@@ -78,23 +82,29 @@ final class DeliveryPipeline: ObservableObject {
                 return
             }
 
-            let retryDelay = min(600.0, 5.0 * Double(1 << min(current.attempts, 6)))
+            // ③ 전달 사다리: Tier 0 실패 → (옵트인) Tier 1 AX 자동 입력 → 재시도 → Tier 3 클립보드+알림.
+            if settings.kakaoAutomationEnabled, KakaoAXDelivery.send(text: formatted.text) {
+                store.markSent(id: noteID, externalID: nil, tier: "ax")
+                lastStatus = "전송 완료 (자동 입력) · \(MessageFormatter.timeFormatter.string(from: Date()))"
+                return
+            }
+
+            if current.attempts >= maxAttempts {
+                fallbackToClipboard(
+                    noteID: noteID,
+                    text: formatted.text,
+                    reason: "전송 실패 — \(error.localizedDescription)"
+                )
+                return
+            }
+
+            let index = min(max(current.attempts - 1, 0), backoff.count - 1)
             store.markFailed(
                 id: noteID,
                 error: error.localizedDescription,
-                nextAttempt: Date().addingTimeInterval(retryDelay)
+                nextAttempt: Date().addingTimeInterval(backoff[index])
             )
-
-            if current.attempts >= 2 {
-                copyToClipboard(formatted.text)
-                store.markManual(
-                    id: noteID,
-                    reason: "전송 실패 — 클립보드에 복사했습니다. \(error.localizedDescription)"
-                )
-                lastStatus = "전송 실패 · 클립보드 복사됨"
-            } else {
-                lastStatus = "전송 실패 · 자동 재시도"
-            }
+            lastStatus = "전송 실패 · \(Int(backoff[index]))초 후 재시도"
         }
     }
 
@@ -105,9 +115,39 @@ final class DeliveryPipeline: ObservableObject {
         retryDue()
     }
 
+    private func fallbackToClipboard(noteID: UUID, text: String, reason: String) {
+        copyToClipboard(text)
+        store.markManual(id: noteID, reason: "\(reason) — 클립보드에 복사했습니다.")
+        lastStatus = "클립보드 복사됨"
+        Notifier.post(
+            title: "메모를 클립보드에 넣었습니다",
+            body: "카카오톡 '나와의 채팅'에서 ⌘V로 붙여넣으세요."
+        )
+    }
+
     private func copyToClipboard(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+}
+
+/// ③ 전달 사다리의 최후 단계(Tier 3): 클립보드 + 알림.
+enum Notifier {
+    static func post(title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let request = UNNotificationRequest(
+                identifier: UUID().uuidString,
+                content: content,
+                trigger: nil
+            )
+            center.add(request)
+        }
     }
 }

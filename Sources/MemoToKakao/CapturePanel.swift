@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Carbon.HIToolbox
 
 final class CapturePanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -29,15 +30,20 @@ final class CapturePanel: NSPanel {
 final class CapturePanelController {
     private let panel = CapturePanel()
     private let model = CaptureViewModel()
+    private let settings: AppSettings
     private var previousApp: NSRunningApplication?
+    private var previousInputSource: TISInputSource?
+    private var pendingContext: NoteContext?
+    private var holdTask: Task<Void, Never>?
 
-    var onSubmit: ((String, String?) -> Void)?
+    var onSubmit: ((String, NoteContext?) -> Void)?
 
-    init() {
+    init(settings: AppSettings) {
+        self.settings = settings
         let root = CaptureRootView(
             model: model,
             onSubmit: { [weak self] in self?.submit() },
-            onCancel: { [weak self] in self?.hide() }
+            onCancel: { [weak self] in self?.cancel() }
         )
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: panel.frame.size)
@@ -51,9 +57,11 @@ final class CapturePanelController {
         if panel.isVisible { hide() } else { show() }
     }
 
-    func show() {
+    func show(prefill: String = "") {
         previousApp = NSWorkspace.shared.frontmostApplication
-        model.prepareForShow()
+        previousInputSource = InputSourceEcho.current()
+        pendingContext = CaptureContext.snapshot(includeWindowTitle: settings.contextSnifferEnabled)
+        model.prepareForShow(prefill: prefill)
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -61,33 +69,108 @@ final class CapturePanelController {
     }
 
     func hide() {
+        holdTask?.cancel()
+        holdTask = nil
+        model.isHolding = false
         panel.orderOut(nil)
+
         if let previousApp,
            previousApp.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp.activate(options: [.activateIgnoringOtherApps])
         }
+
+        // ⑦ 포커스 에코: 원래 앱의 한/영 입력 소스를 되돌립니다.
+        if let source = previousInputSource {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                InputSourceEcho.restore(source)
+            }
+        }
+
         previousApp = nil
+        previousInputSource = nil
+        pendingContext = nil
     }
 
-    private func submit() {
+    func submit() {
+        guard !model.isHolding else { return }
+        let trimmed = model.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            hide()
+            return
+        }
+
+        model.isHolding = true
+        model.holdProgress = 1
+        holdTask?.cancel()
+        holdTask = Task { @MainActor in
+            for step in 1...12 {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                if Task.isCancelled { return }
+                guard model.isHolding else { return }
+                model.holdProgress = 1 - Double(step) / 12.0
+            }
+            guard model.isHolding else { return }
+            commit()
+        }
+    }
+
+    func cancel() {
+        if model.isHolding {
+            cancelHold()
+        } else {
+            hide()
+        }
+    }
+
+    private func cancelHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        model.isHolding = false
+        model.holdProgress = 1
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func commit() {
+        holdTask?.cancel()
+        holdTask = nil
+        model.isHolding = false
+
         let body = model.text
-        let sourceApp = previousApp?.localizedName
+        let context = pendingContext
         model.text = ""
         hide()
 
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        onSubmit?(trimmed, sourceApp)
+        onSubmit?(trimmed, context)
     }
 
     private func positionPanel() {
+        let size = panel.frame.size
+
+        // ② 커서 앵커드 고스트 패널: 접근성 권한이 있으면 커서 근처, 아니면 마우스 근처.
+        if settings.caretAnchoringEnabled, let caret = CaretLocator.caretRect() {
+            let screen = NSScreen.screens.first {
+                $0.frame.contains(NSPoint(x: caret.midX, y: caret.midY))
+            } ?? NSScreen.main
+            if let visible = screen?.visibleFrame {
+                var origin = NSPoint(x: caret.minX, y: caret.minY - size.height - 10)
+                if origin.y < visible.minY {
+                    origin.y = caret.maxY + 10
+                }
+                origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+                origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
+                panel.setFrameOrigin(origin)
+                return
+            }
+        }
+
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(
-            x: visible.midX - size.width / 2,
-            y: visible.maxY - size.height - 120
-        ))
+        var origin = NSPoint(x: mouse.x + 12, y: mouse.y - size.height - 12)
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
+        panel.setFrameOrigin(origin)
     }
 }
