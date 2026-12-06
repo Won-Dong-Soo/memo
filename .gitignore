@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+
+# SwiftPM / app bundle build output
+.build/
+build/
+DerivedData/
+
+# Xcode
+*.xcuserstate
+
+# Freebuff local project state
+.freebuff/

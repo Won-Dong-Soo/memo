@@ -1,0 +1,157 @@
+import AppKit
+import SwiftUI
+import Carbon.HIToolbox
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let settings = AppSettings.shared
+    private var store: OutboxStore!
+    private var auth: KakaoAuth!
+    private var pipeline: DeliveryPipeline!
+    private let hotkey = HotkeyManager()
+    private var statusItem: NSStatusItem!
+    private var summaryItem: NSMenuItem!
+    private var capture: CapturePanelController!
+    private var settingsWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        store = OutboxStore()
+        auth = KakaoAuth()
+        pipeline = DeliveryPipeline(store: store, auth: auth, settings: settings)
+
+        capture = CapturePanelController()
+        capture.onSubmit = { [weak self] text, sourceApp in
+            self?.handleCapture(text, sourceApp: sourceApp)
+        }
+
+        configureStatusItem()
+
+        hotkey.onTrigger = { [weak self] in
+            Task { @MainActor in self?.capture.toggle() }
+        }
+        hotkey.register(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey))
+        pipeline.start()
+
+        if !settings.isConfigured {
+            showSettingsWindow()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        pipeline.stop()
+    }
+
+    private func configureStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: "MemoToKakao")
+            button.image?.isTemplate = true
+            button.toolTip = "MemoToKakao · ⌃⌥M"
+        }
+
+        let menu = NSMenu()
+        menu.delegate = self
+
+        summaryItem = NSMenuItem(title: "대기 0건", action: nil, keyEquivalent: "")
+        summaryItem.isEnabled = false
+        menu.addItem(summaryItem)
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(title: "메모 열기 (⌃⌥M)", action: #selector(openCapture), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let settingsItem = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        let retryItem = NSMenuItem(title: "대기열 재전송", action: #selector(retryAll), keyEquivalent: "")
+        retryItem.target = self
+        menu.addItem(retryItem)
+
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "종료", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        summaryItem.title = "대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)"
+    }
+
+    @objc private func openCapture() {
+        Task { @MainActor in self.capture.toggle() }
+    }
+
+    @objc private func openSettings() {
+        showSettingsWindow()
+    }
+
+    @objc private func retryAll() {
+        pipeline.retryAll()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    private func showSettingsWindow() {
+        if settingsWindow == nil {
+            let view = SettingsView(
+                settings: settings,
+                auth: auth,
+                store: store,
+                onLogin: { [weak self] in self?.login() },
+                onLogout: { [weak self] in self?.auth.logout() },
+                onTestSend: { [weak self] in self?.sendTestNote() },
+                onRetryAll: { [weak self] in self?.pipeline.retryAll() }
+            )
+            let hosting = NSHostingView(rootView: view)
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 600, height: 640),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "MemoToKakao 설정"
+            window.contentView = hosting
+            window.center()
+            window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 560, height: 520)
+            settingsWindow = window
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        auth.setAnchorWindow(settingsWindow)
+    }
+
+    private func login() {
+        guard settings.isConfigured else {
+            auth.report("REST API 키를 먼저 저장하세요.")
+            return
+        }
+        showSettingsWindow()
+        Task {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            do {
+                try await auth.login(settings: settings)
+            } catch {
+                auth.report(error.localizedDescription)
+            }
+        }
+    }
+
+    private func sendTestNote() {
+        handleCapture("테스트 메모 · MemoToKakao 연결 확인", sourceApp: "MemoToKakao")
+    }
+
+    private func handleCapture(_ text: String, sourceApp: String?) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let note = store.enqueue(body: trimmed, frontApp: sourceApp)
+        Task { await pipeline.deliver(noteID: note.id) }
+    }
+}

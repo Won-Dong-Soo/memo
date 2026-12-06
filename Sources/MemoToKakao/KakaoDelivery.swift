@@ -1,0 +1,74 @@
+import Foundation
+
+struct DeliveryReceipt {
+    let tier: String
+    let externalID: String?
+}
+
+enum KakaoSendError: LocalizedError {
+    case unauthorized(String)
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unauthorized(let message): return "인증 실패: \(message)"
+        case .failed(let message): return message
+        }
+    }
+}
+
+enum KakaoDelivery {
+    static func send(formatted: FormattedMessage, accessToken: String) async throws -> DeliveryReceipt {
+        let template: [String: Any] = [
+            "object_type": "text",
+            "text": formatted.text,
+            "link": [
+                "web_url": formatted.linkURL,
+                "mobile_web_url": formatted.linkURL
+            ],
+            "button_title": "노트 열기"
+        ]
+
+        let jsonData = try JSONSerialization.data(withJSONObject: template)
+        guard let jsonString = String(data: jsonData, encoding: .utf8) else {
+            throw KakaoSendError.failed("메시지 템플릿 인코딩에 실패했습니다.")
+        }
+
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "template_object", value: jsonString)]
+
+        guard let url = URL(string: "https://kapi.kakao.com/v2/api/talk/memo/default/send") else {
+            throw KakaoSendError.failed("전송 URL을 만들지 못했습니다.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw KakaoSendError.failed("전송 응답을 받지 못했습니다.")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let message = (try? JSONDecoder().decode(KakaoMessageErrorBody.self, from: data))?.msg
+                ?? String(data: data, encoding: .utf8)
+                ?? "알 수 없는 오류"
+            if http.statusCode == 401 {
+                throw KakaoSendError.unauthorized(message)
+            }
+            throw KakaoSendError.failed("카카오 전송 실패 (\(http.statusCode)): \(message)")
+        }
+
+        var externalID: String?
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let sent = object["sent_message_id"] {
+            externalID = "\(sent)"
+        }
+        return DeliveryReceipt(tier: "api", externalID: externalID)
+    }
+}
+
+private struct KakaoMessageErrorBody: Decodable {
+    let msg: String?
+}
