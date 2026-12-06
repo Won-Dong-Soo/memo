@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
@@ -32,6 +33,10 @@ struct SettingsView: View {
                         HStack {
                             SecureField("REST API 키", text: $apiKeyDraft)
                                 .textFieldStyle(.roundedBorder)
+                            Button("붙여넣기") {
+                                apiKeyDraft = (NSPasteboard.general.string(forType: .string) ?? "")
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
                             Button("저장") {
                                 settings.setRestAPIKey(apiKeyDraft)
                             }
@@ -39,6 +44,10 @@ struct SettingsView: View {
                         HStack {
                             SecureField("클라이언트 시크릿 (사용 중일 때만)", text: $clientSecretDraft)
                                 .textFieldStyle(.roundedBorder)
+                            Button("붙여넣기") {
+                                clientSecretDraft = (NSPasteboard.general.string(forType: .string) ?? "")
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
                             Button("저장") {
                                 settings.setClientSecret(clientSecretDraft)
                             }
