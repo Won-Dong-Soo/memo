@@ -70,7 +70,9 @@ struct CaptureRootView: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.28), radius: 26, y: 12)
+        .shadow(color: .black.opacity(0.20), radius: 16, y: 6)
+        // 창 가장자리에서 그림자가 잘려 검게 보이지 않도록 투명 여백을 둡니다.
+        .padding(16)
         .animation(.easeOut(duration: 0.18), value: model.isHolding)
     }
 

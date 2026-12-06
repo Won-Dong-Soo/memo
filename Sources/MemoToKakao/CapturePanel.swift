@@ -8,14 +8,16 @@ final class CapturePanel: NSPanel {
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 210),
+            contentRect: NSRect(x: 0, y: 0, width: 632, height: 242),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // 투명 보더리스 창의 윈도우 섀도는 유리 가장자리에 검은 테두리처럼 보입니다.
+        // 그림자는 SwiftUI 쪽에서 창 안쪽 여백에만 그립니다.
+        hasShadow = false
         level = .floating
         isFloatingPanel = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
@@ -49,7 +51,13 @@ final class CapturePanelController {
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: panel.frame.size)
         hosting.autoresizingMask = [.width, .height]
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        hosting.layer?.isOpaque = false
         panel.contentView = hosting
+        panel.contentView?.wantsLayer = true
+        panel.contentView?.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentView?.layer?.isOpaque = false
     }
 
     var isVisible: Bool { panel.isVisible }
