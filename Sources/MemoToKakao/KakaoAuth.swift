@@ -56,11 +56,9 @@ final class KakaoAuth: ObservableObject {
             throw KakaoError.message("리다이렉트 URI에 포트가 필요합니다. 예: http://127.0.0.1:8765/oauth")
         }
 
-        let state = UUID().uuidString
         let server = try LoopbackRedirectServer(
             port: port16,
-            path: redirectURL.path.isEmpty ? "/" : redirectURL.path,
-            expectedState: state
+            path: redirectURL.path.isEmpty ? "/" : redirectURL.path
         )
         self.server = server
         defer { self.server = nil }
@@ -69,9 +67,8 @@ final class KakaoAuth: ObservableObject {
         components?.queryItems = [
             URLQueryItem(name: "client_id", value: key),
             URLQueryItem(name: "redirect_uri", value: settings.redirectURI),
-            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "response_type", value: "code")
             // scope를 지정하지 않으면 콘솔 [카카오 로그인] > [동의항목] 설정을 그대로 사용합니다.
-            URLQueryItem(name: "state", value: state)
         ]
         guard let url = components?.url else {
             throw KakaoError.message("인가 URL을 만들지 못했습니다.")

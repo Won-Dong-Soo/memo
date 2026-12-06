@@ -27,7 +27,6 @@ final class LoopbackRedirectServer {
 
     private let port: NWEndpoint.Port
     private let path: String
-    private let expectedState: String?
 
     private let lock = NSLock()
     private var continuation: CheckedContinuation<String, Error>?
@@ -35,13 +34,12 @@ final class LoopbackRedirectServer {
     private var finished = false
     private let queue = DispatchQueue(label: "com.wondongsoo.memotokakao.loopback")
 
-    init(port: UInt16, path: String, expectedState: String?) throws {
+    init(port: UInt16, path: String) throws {
         guard let endpointPort = NWEndpoint.Port(rawValue: port) else {
             throw ServerError.invalidPort
         }
         self.port = endpointPort
         self.path = path.isEmpty ? "/" : path
-        self.expectedState = expectedState
     }
 
     func start(timeout: TimeInterval = 240) async throws -> String {
@@ -104,23 +102,13 @@ final class LoopbackRedirectServer {
 
             let receivedPath = components.path.isEmpty ? "/" : components.path
             guard receivedPath == self.path else {
+                // 늦게 도착한 탭이나 파비콘 요청이 정상 로그인을 막지 않도록 리스너는 계속 대기합니다.
                 self.respond(connection, html: Self.errorPage("등록된 콜백 경로가 아닙니다."))
-                self.finish(.failure(ServerError.badRequest("경로 불일치")))
                 return
             }
 
-            if let expectedState = self.expectedState {
-                let receivedState = components.queryItems?.first(where: { $0.name == "state" })?.value
-                guard receivedState == expectedState else {
-                    self.respond(connection, html: Self.errorPage("state 값이 일치하지 않습니다."))
-                    self.finish(.failure(ServerError.badRequest("state 불일치")))
-                    return
-                }
-            }
-
             guard let code = components.queryItems?.first(where: { $0.name == "code" })?.value else {
-                self.respond(connection, html: Self.errorPage("인가 코드를 받지 못했습니다."))
-                self.finish(.failure(ServerError.badRequest("code 없음")))
+                self.respond(connection, html: Self.errorPage("인가 코드를 받지 못했습니다. 앱에서 로그인을 다시 시도해 주세요."))
                 return
             }
 
