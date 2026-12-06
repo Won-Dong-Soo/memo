@@ -42,18 +42,27 @@ final class KakaoAuth: ObservableObject {
 
     func login(settings: AppSettings, requestTalkScope: Bool = false) async throws {
         let key = settings.restAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { throw KakaoError.message("REST API 키를 먼저 저장하세요.") }
+        guard !key.isEmpty else { throw KakaoError.message(L10n.t("REST API 키를 먼저 저장하세요.", "Save the REST API key first.")) }
 
         guard let redirectURL = URL(string: settings.redirectURI),
               let scheme = redirectURL.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
-            throw KakaoError.message("리다이렉트 URI는 http:// 또는 https:// 주소여야 합니다. 카카오는 커스텀 스킴을 허용하지 않습니다. 예: http://127.0.0.1:8765/oauth")
+            throw KakaoError.message(L10n.t(
+                "리다이렉트 URI는 http:// 또는 https:// 주소여야 합니다. 카카오는 커스텀 스킴을 허용하지 않습니다. 예: http://127.0.0.1:8765/oauth",
+                "The redirect URI must start with http:// or https://. Kakao does not allow custom schemes, e.g. http://127.0.0.1:8765/oauth"
+            ))
         }
         guard let host = redirectURL.host, host == "127.0.0.1" || host == "localhost" else {
-            throw KakaoError.message("데스크톱 앱은 로컬 콜백을 사용해야 합니다. 리다이렉트 URI를 http://127.0.0.1:8765/oauth 로 바꾸세요.")
+            throw KakaoError.message(L10n.t(
+                "데스크톱 앱은 로컬 콜백을 사용해야 합니다. 리다이렉트 URI를 http://127.0.0.1:8765/oauth 로 바꾸세요.",
+                "Desktop apps need a loopback callback. Set the redirect URI to http://127.0.0.1:8765/oauth"
+            ))
         }
         guard let port = redirectURL.port, let port16 = UInt16(exactly: port) else {
-            throw KakaoError.message("리다이렉트 URI에 포트가 필요합니다. 예: http://127.0.0.1:8765/oauth")
+            throw KakaoError.message(L10n.t(
+                "리다이렉트 URI에 포트가 필요합니다. 예: http://127.0.0.1:8765/oauth",
+                "The redirect URI needs a port, e.g. http://127.0.0.1:8765/oauth"
+            ))
         }
 
         let server = try LoopbackRedirectServer(
@@ -76,14 +85,14 @@ final class KakaoAuth: ObservableObject {
         var components = URLComponents(string: "https://kauth.kakao.com/oauth/authorize")
         components?.queryItems = queryItems
         guard let url = components?.url else {
-            throw KakaoError.message("인가 URL을 만들지 못했습니다.")
+            throw KakaoError.message(L10n.t("인가 URL을 만들지 못했습니다.", "Could not build the authorization URL."))
         }
 
         isAuthorizing = true
         defer { isAuthorizing = false }
 
         guard NSWorkspace.shared.open(url) else {
-            throw KakaoError.message("브라우저를 열지 못했습니다.")
+            throw KakaoError.message(L10n.t("브라우저를 열지 못했습니다.", "Could not open the browser."))
         }
 
         let code = try await server.start()
@@ -100,12 +109,12 @@ final class KakaoAuth: ObservableObject {
     }
 
     func refreshIfNeeded(settings: AppSettings) async throws -> String {
-        guard let tokens else { throw KakaoError.message("카카오 로그인이 필요합니다.") }
+        guard let tokens else { throw KakaoError.message(L10n.t("카카오 로그인이 필요합니다.", "Kakao sign-in is required.")) }
         if tokens.accessExpiresAt.timeIntervalSinceNow > 300 {
             return tokens.accessToken
         }
         guard let refresh = tokens.refreshToken else {
-            throw KakaoError.message("리프레시 토큰이 없습니다. 다시 로그인하세요.")
+            throw KakaoError.message(L10n.t("리프레시 토큰이 없습니다. 다시 로그인하세요.", "No refresh token. Sign in again."))
         }
         try await requestToken(
             fields: [
@@ -117,7 +126,7 @@ final class KakaoAuth: ObservableObject {
             settings: settings
         )
         guard let refreshed = self.tokens else {
-            throw KakaoError.message("토큰 갱신에 실패했습니다.")
+            throw KakaoError.message(L10n.t("토큰 갱신에 실패했습니다.", "Token refresh failed."))
         }
         return refreshed.accessToken
     }
@@ -135,7 +144,7 @@ final class KakaoAuth: ObservableObject {
         settings: AppSettings
     ) async throws {
         guard let url = URL(string: "https://kauth.kakao.com/oauth/token") else {
-            throw KakaoError.message("토큰 URL 생성 실패")
+            throw KakaoError.message(L10n.t("토큰 URL 생성 실패", "Could not build the token URL."))
         }
 
         var allFields = fields
@@ -154,18 +163,18 @@ final class KakaoAuth: ObservableObject {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw KakaoError.message("토큰 응답을 받지 못했습니다.")
+            throw KakaoError.message(L10n.t("토큰 응답을 받지 못했습니다.", "No token response received."))
         }
         guard (200..<300).contains(http.statusCode) else {
             let detail = (try? JSONDecoder().decode(TokenErrorResponse.self, from: data))?.errorDescription
                 ?? String(data: data, encoding: .utf8)
                 ?? "HTTP \(http.statusCode)"
-            throw KakaoError.message("토큰 발급 실패: \(detail)")
+            throw KakaoError.message(L10n.t("토큰 발급 실패: \(detail)", "Token request failed: \(detail)"))
         }
 
         let decoded = try JSONDecoder().decode(TokenResponse.self, from: data)
         guard let accessToken = decoded.access_token else {
-            throw KakaoError.message("액세스 토큰이 응답에 없습니다.")
+            throw KakaoError.message(L10n.t("액세스 토큰이 응답에 없습니다.", "The response did not include an access token."))
         }
         let now = Date()
         let newTokens = KakaoTokens(

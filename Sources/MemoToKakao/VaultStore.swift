@@ -7,8 +7,8 @@ enum VaultError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .encryptionFailed: return "볼트 암호화에 실패했습니다."
-        case .missing: return "볼트에 저장된 본문을 찾지 못했습니다."
+        case .encryptionFailed: return L10n.t("볼트 암호화에 실패했습니다.", "Vault encryption failed.")
+        case .missing: return L10n.t("볼트에 저장된 본문을 찾지 못했습니다.", "Could not find the vaulted text.")
         }
     }
 }

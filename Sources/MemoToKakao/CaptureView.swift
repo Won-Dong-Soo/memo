@@ -6,6 +6,7 @@ final class CaptureViewModel: ObservableObject {
     @Published var focusToken = UUID()
     @Published var isHolding = false
     @Published var holdProgress: Double = 1
+    @Published var contextLabel: String?
 
     func prepareForShow(prefill: String = "") {
         text = prefill
@@ -20,23 +21,13 @@ final class CaptureViewModel: ObservableObject {
 
 struct CaptureRootView: View {
     @ObservedObject var model: CaptureViewModel
+    @ObservedObject var settings: AppSettings
     let onSubmit: () -> Void
     let onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                Image(systemName: "tray.and.arrow.down.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                Text("나와의 채팅으로")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(model.charCount) / 200")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(model.charCount > 200 ? Color.orange : Color.secondary)
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            header
 
             ZStack(alignment: .topLeading) {
                 MemoTextEditor(
@@ -47,7 +38,7 @@ struct CaptureRootView: View {
                     onCancel: onCancel
                 )
                 if model.text.isEmpty {
-                    Text("무엇을 기억할까요?")
+                    Text(L10n.t("무엇을 기억할까요?", "What do you want to remember?"))
                         .font(.system(size: 15.5))
                         .foregroundStyle(.tertiary)
                         .padding(.top, 9)
@@ -57,42 +48,93 @@ struct CaptureRootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // ⑥ 0.6초 언두 게이트: 이 사이 esc/⌘Z로 취소할 수 있습니다.
             if model.isHolding {
-                VStack(alignment: .leading, spacing: 4) {
+                // ⑥ 0.6초 언두 게이트
+                VStack(alignment: .leading, spacing: 5) {
                     ProgressView(value: model.holdProgress)
                         .progressViewStyle(.linear)
                         .tint(Color.accentColor)
-                    Text("전송 중… esc 또는 ⌘Z로 취소")
+                    Text(L10n.t("전송 중… esc 또는 ⌘Z로 취소", "Sending… esc or ⌘Z to cancel"))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
-            HStack(spacing: 8) {
-                if let tag = model.tags.first {
-                    Text("#\(tag)")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
-                        .foregroundStyle(Color.accentColor)
-                }
-                Spacer()
-                Text("⏎ 전송 · ⇧⏎ 줄바꿈 · esc 취소")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-            }
+            footer
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VisualEffectBackground())
-        .background(Color.black.opacity(0.18))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .memoGlassPanel(cornerRadius: 26)
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.28), radius: 26, y: 12)
+        .animation(.easeOut(duration: 0.18), value: model.isHolding)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.16))
+                    .frame(width: 28, height: 28)
+                Image(systemName: "tray.and.arrow.down.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L10n.t("나와의 채팅으로", "Send to My Chat"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                if let label = model.contextLabel, !label.isEmpty {
+                    Text(L10n.t("\(label)에서 캡처", "Captured from \(label)"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            Text("\(model.charCount) / 200")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(model.charCount > 200 ? Color.orange : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.primary.opacity(0.06)))
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            if let tag = model.tags.first {
+                Text("#\(tag)")
+                    .font(.system(size: 11, weight: .medium))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            Spacer()
+
+            Text(L10n.t("⏎ 전송 · ⇧⏎ 줄바꿈 · esc 취소", "⏎ send · ⇧⏎ newline · esc cancel"))
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+
+            Button(action: onSubmit) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 12, weight: .bold))
+                    .frame(width: 28, height: 28)
+            }
+            .memoGlassButton(prominent: true)
+            .buttonBorderShape(.circle)
+            .help(L10n.t("보내기", "Send"))
+            .disabled(model.isHolding || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
     }
 }
 

@@ -42,6 +42,7 @@ final class CapturePanelController {
         self.settings = settings
         let root = CaptureRootView(
             model: model,
+            settings: settings,
             onSubmit: { [weak self] in self?.submit() },
             onCancel: { [weak self] in self?.cancel() }
         )
@@ -62,6 +63,7 @@ final class CapturePanelController {
         previousInputSource = InputSourceEcho.current()
         pendingContext = CaptureContext.snapshot(includeWindowTitle: settings.contextSnifferEnabled)
         model.prepareForShow(prefill: prefill)
+        model.contextLabel = pendingContext?.appName
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)

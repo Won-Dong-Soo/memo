@@ -24,6 +24,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(linkBase, forKey: Keys.linkBase) }
     }
 
+    /// 표시 언어 (시스템/한국어/English)
+    @Published var language: AppLanguage {
+        didSet { L10n.language = language }
+    }
+
     /// ⑨ 컨텍스트 스니퍼 (기본 OFF)
     @Published var contextSnifferEnabled: Bool {
         didSet { defaults.set(contextSnifferEnabled, forKey: Keys.contextSniffer) }
@@ -55,6 +60,7 @@ final class AppSettings: ObservableObject {
             redirectURI = "http://127.0.0.1:8765/oauth"
         }
         linkBase = defaults.string(forKey: Keys.linkBase) ?? "https://example.com/n"
+        language = L10n.language
         contextSnifferEnabled = defaults.bool(forKey: Keys.contextSniffer)
         weeklyEchoEnabled = defaults.bool(forKey: Keys.weeklyEcho)
         caretAnchoringEnabled = defaults.object(forKey: Keys.caretAnchoring) as? Bool ?? true

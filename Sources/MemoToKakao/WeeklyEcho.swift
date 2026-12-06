@@ -69,12 +69,15 @@ final class WeeklyEcho {
         let rangeStart = formatter.string(from: weekAgo)
         let rangeEnd = formatter.string(from: now)
 
-        var lines = ["🗓 주간 회고 · \(rangeStart)–\(rangeEnd)", "메모 \(recent.count)개 · 전송 \(sent)개"]
+        var lines = [
+            L10n.t("🗓 주간 회고 · \(rangeStart)–\(rangeEnd)", "🗓 Weekly recap · \(rangeStart)–\(rangeEnd)"),
+            L10n.t("메모 \(recent.count)개 · 전송 \(sent)개", "\(recent.count) notes · \(sent) sent")
+        ]
         if !topTags.isEmpty {
             lines.append(topTags.joined(separator: " · "))
         }
         if let word = mostFrequentWord(in: recent) {
-            lines.append("가장 많이 쓴 단어: \(word)")
+            lines.append(L10n.t("가장 많이 쓴 단어: \(word)", "Most used word: \(word)"))
         }
 
         let text = lines.joined(separator: "\n")

@@ -93,12 +93,14 @@ enum SelfTest {
 
         // ⑫ 위클리 요약
         var weeklyOne = Note(body: "마찰 마찰 마찰 #아이디어")
+        weeklyOne.tags = ["아이디어"]
         weeklyOne.state = .sent
         var weeklyTwo = Note(body: "마찰 #할일")
+        weeklyTwo.tags = ["할일"]
         weeklyTwo.state = .sent
         let weeklySummary = WeeklyEcho.summary(notes: [weeklyOne, weeklyTwo], now: Date())
         check("weekly summary generated", weeklySummary != nil)
-        check("weekly summary counts notes", weeklySummary?.contains("메모 2개") == true, weeklySummary ?? "nil")
+        check("weekly summary counts notes", weeklySummary?.contains("#아이디어 1") == true, weeklySummary ?? "nil")
 
         // 링크 오버라이드 + 볼트 마스킹
         var overrideNote = Note(body: "메모")

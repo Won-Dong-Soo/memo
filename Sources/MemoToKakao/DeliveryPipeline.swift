@@ -5,7 +5,7 @@ import UserNotifications
 
 @MainActor
 final class DeliveryPipeline: ObservableObject {
-    @Published private(set) var lastStatus = "대기 중"
+    @Published private(set) var lastStatus = L10n.t("대기 중", "Idle")
 
     private let store: OutboxStore
     private let auth: KakaoAuth
@@ -73,19 +73,25 @@ final class DeliveryPipeline: ObservableObject {
             let token = try await auth.refreshIfNeeded(settings: settings)
             let receipt = try await KakaoDelivery.send(formatted: formatted, accessToken: token)
             store.markSent(id: noteID, externalID: receipt.externalID, tier: receipt.tier)
-            lastStatus = "전송 완료 · \(MessageFormatter.timeFormatter.string(from: Date()))"
+            lastStatus = L10n.t(
+                "전송 완료 · \(MessageFormatter.timeFormatter.string(from: Date()))",
+                "Sent · \(MessageFormatter.timeFormatter.string(from: Date()))"
+            )
         } catch {
             if let sendError = error as? KakaoSendError, case .unauthorized = sendError {
                 auth.logout()
-                store.markManual(id: noteID, reason: "인증 만료 — 다시 로그인하세요.")
-                lastStatus = "인증 만료 · 다시 로그인"
+                store.markManual(id: noteID, reason: L10n.t("인증 만료 — 다시 로그인하세요.", "Session expired — sign in again."))
+                lastStatus = L10n.t("인증 만료 · 다시 로그인", "Session expired · sign in again")
                 return
             }
 
             // ③ 전달 사다리: Tier 0 실패 → (옵트인) Tier 1 AX 자동 입력 → 재시도 → Tier 3 클립보드+알림.
             if settings.kakaoAutomationEnabled, KakaoAXDelivery.send(text: formatted.text) {
                 store.markSent(id: noteID, externalID: nil, tier: "ax")
-                lastStatus = "전송 완료 (자동 입력) · \(MessageFormatter.timeFormatter.string(from: Date()))"
+                lastStatus = L10n.t(
+                    "전송 완료 (자동 입력) · \(MessageFormatter.timeFormatter.string(from: Date()))",
+                    "Sent (auto-fill) · \(MessageFormatter.timeFormatter.string(from: Date()))"
+                )
                 return
             }
 
@@ -104,7 +110,10 @@ final class DeliveryPipeline: ObservableObject {
                 error: error.localizedDescription,
                 nextAttempt: Date().addingTimeInterval(backoff[index])
             )
-            lastStatus = "전송 실패 · \(Int(backoff[index]))초 후 재시도"
+            lastStatus = L10n.t(
+                "전송 실패 · \(Int(backoff[index]))초 후 재시도",
+                "Send failed · retrying in \(Int(backoff[index]))s"
+            )
         }
     }
 
@@ -117,11 +126,14 @@ final class DeliveryPipeline: ObservableObject {
 
     private func fallbackToClipboard(noteID: UUID, text: String, reason: String) {
         copyToClipboard(text)
-        store.markManual(id: noteID, reason: "\(reason) — 클립보드에 복사했습니다.")
-        lastStatus = "클립보드 복사됨"
+        store.markManual(
+            id: noteID,
+            reason: L10n.t("\(reason) — 클립보드에 복사했습니다.", "\(reason) — copied to the clipboard.")
+        )
+        lastStatus = L10n.t("클립보드 복사됨", "Copied to clipboard")
         Notifier.post(
-            title: "메모를 클립보드에 넣었습니다",
-            body: "카카오톡 '나와의 채팅'에서 ⌘V로 붙여넣으세요."
+            title: L10n.t("메모를 클립보드에 넣었습니다", "Memo copied to the clipboard"),
+            body: L10n.t("카카오톡 '나와의 채팅'에서 ⌘V로 붙여넣으세요.", "Paste it into KakaoTalk's 'My Chat' with ⌘V.")
         )
     }
 

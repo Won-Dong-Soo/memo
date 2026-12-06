@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hotkey = HotkeyManager()
     private var statusItem: NSStatusItem!
     private var summaryItem: NSMenuItem!
+    private var openCaptureItem: NSMenuItem!
+    private var settingsMenuItem: NSMenuItem!
+    private var retryMenuItem: NSMenuItem!
+    private var quitMenuItem: NSMenuItem!
     private var capture: CapturePanelController!
     private var settingsWindow: NSWindow?
     private var lastHotkeyAt = Date.distantPast
@@ -118,28 +122,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(summaryItem)
         menu.addItem(.separator())
 
-        let openItem = NSMenuItem(title: "메모 열기 (⌃⌥M)", action: #selector(openCapture), keyEquivalent: "")
-        openItem.target = self
-        menu.addItem(openItem)
+        openCaptureItem = NSMenuItem(title: "메모 열기 (⌃⌥M)", action: #selector(openCapture), keyEquivalent: "")
+        openCaptureItem.target = self
+        menu.addItem(openCaptureItem)
 
-        let settingsItem = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
+        settingsMenuItem = NSMenuItem(title: "설정…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsMenuItem.target = self
+        menu.addItem(settingsMenuItem)
 
-        let retryItem = NSMenuItem(title: "대기열 재전송", action: #selector(retryAll), keyEquivalent: "")
-        retryItem.target = self
-        menu.addItem(retryItem)
+        retryMenuItem = NSMenuItem(title: "대기열 재전송", action: #selector(retryAll), keyEquivalent: "")
+        retryMenuItem.target = self
+        menu.addItem(retryMenuItem)
 
         menu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "종료", action: #selector(quit), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+        quitMenuItem = NSMenuItem(title: "종료", action: #selector(quit), keyEquivalent: "q")
+        quitMenuItem.target = self
+        menu.addItem(quitMenuItem)
 
         statusItem.menu = menu
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        summaryItem.title = "오늘 \(store.todayCount)건 · 대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)"
+        summaryItem.title = L10n.t(
+            "오늘 \(store.todayCount)건 · 대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)",
+            "Today \(store.todayCount) · \(store.pending.count) pending · \(store.sentCount) sent · \(pipeline.lastStatus)"
+        )
+        openCaptureItem.title = L10n.t("메모 열기 (⌃⌥M)", "Open memo (⌃⌥M)")
+        settingsMenuItem.title = L10n.t("설정…", "Settings…")
+        retryMenuItem.title = L10n.t("대기열 재전송", "Retry queue")
+        quitMenuItem.title = L10n.t("종료", "Quit")
     }
 
     @objc private func openCapture() {
@@ -172,16 +183,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
             let hosting = NSHostingView(rootView: view)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 620, height: 720),
+                contentRect: NSRect(x: 0, y: 0, width: 640, height: 760),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = "MemoToKakao 설정"
+            window.title = "MemoToKakao"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.styleMask.insert(.fullSizeContentView)
+            window.isMovableByWindowBackground = true
+            window.backgroundColor = .windowBackgroundColor
             window.contentView = hosting
             window.center()
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 580, height: 600)
+            window.contentMinSize = NSSize(width: 600, height: 640)
             settingsWindow = window
         }
 
@@ -191,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func login() {
         guard settings.isConfigured else {
-            auth.report("REST API 키를 먼저 저장하세요.")
+            auth.report(L10n.t("REST API 키를 먼저 저장하세요.", "Save the REST API key first."))
             return
         }
         showSettingsWindow()
@@ -207,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func reconsent() {
         guard settings.isConfigured else {
-            auth.report("REST API 키를 먼저 저장하세요.")
+            auth.report(L10n.t("REST API 키를 먼저 저장하세요.", "Save the REST API key first."))
             return
         }
         showSettingsWindow()
@@ -223,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func sendTestNote() {
         handleCapture(
-            "테스트 메모 · MemoToKakao 연결 확인",
+            L10n.t("테스트 메모 · MemoToKakao 연결 확인", "Test memo · MemoToKakao connection check"),
             context: NoteContext(appName: "MemoToKakao", windowTitle: nil)
         )
     }

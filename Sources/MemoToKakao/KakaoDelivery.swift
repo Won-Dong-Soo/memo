@@ -11,7 +11,7 @@ enum KakaoSendError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unauthorized(let message): return "인증 실패: \(message)"
+        case .unauthorized(let message): return L10n.t("인증 실패: \(message)", "Auth failed: \(message)")
         case .failed(let message): return message
         }
     }
@@ -59,9 +59,12 @@ enum KakaoDelivery {
                 throw KakaoSendError.unauthorized(message)
             }
             if body?.code == -402 {
-                throw KakaoSendError.failed("권한 부족: 카카오 콘솔 [카카오 로그인] > [동의항목]에서 '카카오톡 메시지 전송(talk_message)'을 켠 뒤 설정의 '메시지 전송 권한 다시 받기'를 누르세요.")
+                throw KakaoSendError.failed(L10n.t(
+                    "권한 부족: 카카오 콘솔 [카카오 로그인] > [동의항목]에서 '카카오톡 메시지 전송(talk_message)'을 켠 뒤 설정의 '메시지 전송 권한 다시 받기'를 누르세요.",
+                    "Permission missing: enable 'Talk message (talk_message)' under [Kakao Login] > [Consent items], then press 'Re-request message permission' in Settings."
+                ))
             }
-            throw KakaoSendError.failed("카카오 전송 실패 (\(http.statusCode)): \(message)")
+            throw KakaoSendError.failed(L10n.t("카카오 전송 실패 (\(http.statusCode)): \(message)", "Kakao send failed (\(http.statusCode)): \(message)"))
         }
 
         var externalID: String?
