@@ -63,6 +63,8 @@ final class CapturePanelController {
     }
 
     var isVisible: Bool { panel.isVisible }
+    /// 이번 캡처에서 이미 체이닝을 적용했는지 여부입니다. 이후 입력은 더블 프레스로 보지 않습니다.
+    var isChainApplied: Bool { chainApplied }
 
     func toggle() {
         if panel.isVisible { hide() } else { show() }

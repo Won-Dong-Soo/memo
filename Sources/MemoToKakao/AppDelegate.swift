@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
                 if self.capture.isVisible {
                     // 같은 단축키의 두 번째 입력은 체이닝, 그 외에는 창을 닫습니다.
-                    if isDoublePress, let last = self.store.notes.first {
+                    // 체이닝은 캡처당 한 번만 적용하므로, 적용된 뒤에는 대기 없이 바로 닫습니다.
+                    if isDoublePress, !self.capture.isChainApplied, let last = self.store.notes.first {
                         let tags = last.tags.map { "#\($0) " }.joined()
                         self.capture.chain(prefill: tags)
                     } else {
