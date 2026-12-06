@@ -60,6 +60,25 @@ enum ActionRouter {
     }
 }
 
+extension ActionRouter.Result {
+    /// 슬래시 명령만 있는 메모가 원문 그대로 전송되지 않도록 본문을 만듭니다.
+    func messageBody(original: String) -> String {
+        if !body.isEmpty { return body }
+        if !actions.isEmpty {
+            return actions.map { action in
+                switch action.kind {
+                case "todo":
+                    return L10n.t("☑︎ 미리알림 초안: \(action.text)", "☑︎ Reminder draft: \(action.text)")
+                default:
+                    return L10n.t("🗓 캘린더 초안: \(action.text)", "🗓 Calendar draft: \(action.text)")
+                }
+            }.joined(separator: "\n")
+        }
+        if let linkOverride, !linkOverride.isEmpty { return linkOverride }
+        return original
+    }
+}
+
 enum ActionLog {
     static var fileURL: URL {
         FileManager.default

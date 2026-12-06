@@ -87,6 +87,17 @@ enum SelfTest {
         check("router strips commands", routed.body == "할 일 메모", routed.body)
         check("router records todo", routed.actions.first?.kind == "todo")
 
+        let todoOnly = ActionRouter.route("/todo 장보기")
+        let todoOnlyBody = todoOnly.messageBody(original: "/todo 장보기")
+        check("command-only body excludes slash command", !todoOnlyBody.contains("/todo"), todoOnlyBody)
+        check("command-only body keeps action text", todoOnlyBody.contains("장보기"), todoOnlyBody)
+
+        let linkOnly = ActionRouter.route("/link https://example.com/x")
+        check(
+            "link-only body is the link",
+            linkOnly.messageBody(original: "/link https://example.com/x") == "https://example.com/x"
+        )
+
         // ⑪ 프라이버시 볼트 태그
         check("vault tag detected", VaultTag.isVault(body: "민감 #private"))
         check("normal tag not vault", !VaultTag.isVault(body: "회의 #회의"))
@@ -101,6 +112,26 @@ enum SelfTest {
         let weeklySummary = WeeklyEcho.summary(notes: [weeklyOne, weeklyTwo], now: Date())
         check("weekly summary generated", weeklySummary != nil)
         check("weekly summary counts notes", weeklySummary?.contains("#아이디어 1") == true, weeklySummary ?? "nil")
+
+        var scheduleCalendar = Calendar(identifier: .gregorian)
+        scheduleCalendar.locale = Locale(identifier: "ko_KR")
+        let scheduleBase = scheduleCalendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 6, hour: 20, minute: 0)
+        )!
+        let scheduleWeekday = scheduleCalendar.component(.weekday, from: scheduleBase)
+        let daysToSunday = (1 - scheduleWeekday + 7) % 7
+        let sunday20 = scheduleCalendar.date(byAdding: .day, value: daysToSunday, to: scheduleBase)!
+        let sunday21 = scheduleCalendar.date(bySettingHour: 21, minute: 0, second: 0, of: sunday20)!
+        let previousSunday21 = scheduleCalendar.date(byAdding: .day, value: -7, to: sunday21)!
+        check(
+            "weekly schedule before 21:00 is previous Sunday",
+            WeeklyEcho.lastScheduledDate(before: sunday20, calendar: scheduleCalendar) == previousSunday21
+        )
+        let sunday22 = scheduleCalendar.date(bySettingHour: 22, minute: 0, second: 0, of: sunday20)!
+        check(
+            "weekly schedule after 21:00 is today",
+            WeeklyEcho.lastScheduledDate(before: sunday22, calendar: scheduleCalendar) == sunday21
+        )
 
         // 링크 오버라이드 + 볼트 마스킹
         var overrideNote = Note(body: "메모")

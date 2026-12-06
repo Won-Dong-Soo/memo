@@ -1,13 +1,18 @@
 import Foundation
 import Combine
 
+enum WeeklyEchoKeys {
+    static let enabledAt = "weeklyEchoEnabledAt"
+    static let lastRun = "weeklyEchoLastRun"
+}
+
 /// ⑫ 위클리 에코: 일요일 21시에 지난 7일 메모를 태그·개수·빈도 단어로 요약합니다.
 @MainActor
 final class WeeklyEcho {
     private let store: OutboxStore
     private let settings: AppSettings
     private var timer: Timer?
-    private let lastRunKey = "weeklyEchoLastRun"
+    private let lastRunKey = WeeklyEchoKeys.lastRun
 
     var onCompose: ((String) -> Void)?
 
@@ -33,17 +38,44 @@ final class WeeklyEcho {
         guard settings.weeklyEchoEnabled else { return }
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "ko_KR")
-        let parts = calendar.dateComponents([.weekday, .hour, .minute], from: now)
-        guard parts.weekday == 1, parts.hour == 21, (parts.minute ?? 0) < 2 else { return }
 
+        guard let scheduled = Self.lastScheduledDate(before: now, calendar: calendar) else { return }
         let lastRun = UserDefaults.standard.object(forKey: lastRunKey) as? Date
-        if let lastRun, calendar.isDate(lastRun, inSameDayAs: now) { return }
-        guard let weekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start,
-              lastRun == nil || lastRun! < weekStart else { return }
-        guard let summary = Self.summary(notes: store.notes, now: now) else { return }
+        if let lastRun, lastRun >= scheduled { return }
 
+        // 기능을 켠 시점이 가장 최근 예약 시각보다 늦으면 그 예약은 아직 해당되지 않습니다.
+        if lastRun == nil,
+           let enabledAt = UserDefaults.standard.object(forKey: WeeklyEchoKeys.enabledAt) as? Date,
+           enabledAt > scheduled {
+            return
+        }
+
+        // 일요일 21:00 이전에는 지난주분을 앞당겨 보내지 않고, 곧 도래할 실행을 기다립니다.
+        if calendar.component(.weekday, from: now) == 1,
+           calendar.component(.hour, from: now) < 21 {
+            return
+        }
+
+        // 예약 시각(일요일 21:00)에 앱이 잠들어 있거나 종료되어 있었어도
+        // 다음 체크에서 밀린 회고를 한 번 보냅니다.
         UserDefaults.standard.set(now, forKey: lastRunKey)
+        guard let summary = Self.summary(notes: store.notes, now: now) else { return }
         onCompose?(summary)
+    }
+
+    /// `now` 이전(또는 같은 시각)의 가장 최근 일요일 21:00을 돌려줍니다.
+    static func lastScheduledDate(before now: Date, calendar: Calendar) -> Date? {
+        let weekday = calendar.component(.weekday, from: now) // 1 = Sunday
+        let daysBack = (weekday - 1 + 7) % 7
+        guard let sunday = calendar.date(byAdding: .day, value: -daysBack, to: now),
+              var scheduled = calendar.date(bySettingHour: 21, minute: 0, second: 0, of: sunday) else {
+            return nil
+        }
+        if scheduled > now {
+            guard let previous = calendar.date(byAdding: .day, value: -7, to: scheduled) else { return nil }
+            scheduled = previous
+        }
+        return scheduled
     }
 
     static func summary(notes: [Note], now: Date = Date()) -> String? {

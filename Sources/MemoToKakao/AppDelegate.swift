@@ -45,15 +45,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkey.onTrigger = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
+
+                let now = Date()
+                let isDoublePress = now.timeIntervalSince(self.lastHotkeyAt) < 1.5
+                self.lastHotkeyAt = now
+
                 if self.capture.isVisible {
-                    self.capture.hide()
+                    // 열린 패널에서 1.5초 안에 다시 누르면 hide가 아니라 체이닝입니다.
+                    if isDoublePress, let last = self.store.notes.first {
+                        let tags = last.tags.map { "#\($0) " }.joined()
+                        self.capture.chain(prefill: tags)
+                    } else {
+                        self.capture.hide()
+                    }
                     return
                 }
+
                 // 보너스: 1.5초 안에 두 번 누르면 마지막 메모의 태그를 이어 씁니다.
-                let now = Date()
-                let isChaining = now.timeIntervalSince(self.lastHotkeyAt) < 1.5
-                self.lastHotkeyAt = now
-                if isChaining, let last = self.store.notes.first {
+                if isDoublePress, let last = self.store.notes.first {
                     let tags = last.tags.map { "#\($0) " }.joined()
                     self.capture.show(prefill: tags)
                 } else {
@@ -257,7 +266,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ActionLog.append(action)
         }
 
-        let body = routed.body.isEmpty ? trimmed : routed.body
+        // 명령만 있는 메모는 슬래시 원문을 보내지 않고, 액션 초안/링크를 본문으로 사용합니다.
+        let body = routed.messageBody(original: trimmed)
         let isVault = VaultTag.isVault(body: trimmed)
         let displayBody = isVault ? "🔒 볼트에 저장됨 (본문 숨김)" : body
 

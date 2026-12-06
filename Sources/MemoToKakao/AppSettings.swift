@@ -36,7 +36,12 @@ final class AppSettings: ObservableObject {
 
     /// ⑫ 위클리 에코 (기본 OFF)
     @Published var weeklyEchoEnabled: Bool {
-        didSet { defaults.set(weeklyEchoEnabled, forKey: Keys.weeklyEcho) }
+        didSet {
+            defaults.set(weeklyEchoEnabled, forKey: Keys.weeklyEcho)
+            if weeklyEchoEnabled {
+                defaults.set(Date(), forKey: WeeklyEchoKeys.enabledAt)
+            }
+        }
     }
 
     /// ② 커서 앵커드 패널 (기본 ON, 권한 없으면 자동 폴백)

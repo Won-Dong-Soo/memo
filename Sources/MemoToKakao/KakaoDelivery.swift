@@ -67,9 +67,18 @@ enum KakaoDelivery {
             throw KakaoSendError.failed(L10n.t("카카오 전송 실패 (\(http.statusCode)): \(message)", "Kakao send failed (\(http.statusCode)): \(message)"))
         }
 
+        // 카카오는 HTTP 200이어도 result_code가 0이 아니면 실패입니다.
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if let resultCode = object?["result_code"] as? Int, resultCode != 0 {
+            let message = object?["msg"] as? String ?? "result_code \(resultCode)"
+            throw KakaoSendError.failed(L10n.t(
+                "카카오 전송 실패 (result_code \(resultCode)): \(message)",
+                "Kakao send failed (result_code \(resultCode)): \(message)"
+            ))
+        }
+
         var externalID: String?
-        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let sent = object["sent_message_id"] {
+        if let sent = object?["sent_message_id"] {
             externalID = "\(sent)"
         }
         return DeliveryReceipt(tier: "api", externalID: externalID)

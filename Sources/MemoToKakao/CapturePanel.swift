@@ -73,9 +73,33 @@ final class CapturePanelController {
         model.prepareForShow(prefill: prefill)
         model.contextLabel = pendingContext?.appName
         positionPanel()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         panel.invalidateShadow()
+    }
+
+    /// 패널이 이미 열려 있을 때 더블 프레스로 마지막 메모의 태그를 이어 씁니다.
+    /// 기존에 입력하던 텍스트는 유지하고 태그를 앞에 붙입니다.
+    func chain(prefill: String = "") {
+        guard panel.isVisible else {
+            show(prefill: prefill)
+            return
+        }
+
+        holdTask?.cancel()
+        holdTask = nil
+
+        let prefix = prefill.trimmingCharacters(in: .whitespacesAndNewlines)
+        let existing = model.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let merged = [prefix, existing]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        model.prepareForShow(prefill: merged)
+        model.contextLabel = pendingContext?.appName
+
+        // 위치와 previousApp/previousInputSource/pendingContext는 첫 캡처의 것을 유지합니다.
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
     }
 
     func hide() {
@@ -86,7 +110,7 @@ final class CapturePanelController {
 
         if let previousApp,
            previousApp.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-            previousApp.activate(options: [.activateIgnoringOtherApps])
+            previousApp.activate()
         }
 
         // ⑦ 포커스 에코: 원래 앱의 한/영 입력 소스를 되돌립니다.
@@ -113,13 +137,18 @@ final class CapturePanelController {
         model.holdProgress = 1
         holdTask?.cancel()
         holdTask = Task { @MainActor in
-            for step in 1...12 {
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                if Task.isCancelled { return }
-                guard model.isHolding else { return }
-                model.holdProgress = 1 - Double(step) / 12.0
+            // 12단계 sleep은 메인 스레드 지터 때문에 진행 바가 일정하게 줄지 않습니다.
+            // 실제 경과 시간을 기준으로 60fps로 계산해 속도를 일정하게 유지합니다.
+            let start = ProcessInfo.processInfo.systemUptime
+            let duration = 0.6
+            while !Task.isCancelled {
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                let fraction = min(max(elapsed / duration, 0), 1)
+                model.holdProgress = 1 - fraction
+                if fraction >= 1 { break }
+                try? await Task.sleep(nanoseconds: 16_000_000)
             }
-            guard model.isHolding else { return }
+            guard !Task.isCancelled, model.isHolding else { return }
             commit()
         }
     }
