@@ -121,6 +121,15 @@ struct CaptureRootView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
+
+            // 마우스만으로도 캡처 창을 닫을 수 있게 합니다. (esc/⌘W와 동일)
+            Button(action: onCancel) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.t("닫기 (esc)", "Close (esc)"))
         }
     }
 

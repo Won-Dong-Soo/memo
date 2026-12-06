@@ -153,6 +153,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appMenu.addItem(withTitle: "MemoToKakao 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
+        // ⌘W로 현재 창(메모 뷰어·검색 팔레트·설정·캡처 패널)을 닫을 수 있게 합니다.
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "파일")
+        let closeItem = NSMenuItem(title: "닫기", action: #selector(closeKeyWindow), keyEquivalent: "w")
+        closeItem.target = self
+        fileMenu.addItem(closeItem)
+        fileMenuItem.submenu = fileMenu
+
         // 메인 메뉴가 없으면 ⌘V/⌘C/⌘A 같은 표준 편집 단축키가 텍스트 필드에 전달되지 않습니다.
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
@@ -299,6 +308,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openCapture() {
         Task { @MainActor in self.capture.toggle() }
+    }
+
+    @objc private func closeKeyWindow() {
+        guard let key = NSApp.keyWindow else { return }
+        if capture.isVisible, capture.isKeyWindow {
+            capture.hide()
+            return
+        }
+        if search.isVisible, search.isKeyWindow {
+            search.hide()
+            return
+        }
+        if viewer.owns(key) {
+            viewer.close()
+            return
+        }
+        key.performClose(nil)
     }
 
     @objc private func openSearch() {

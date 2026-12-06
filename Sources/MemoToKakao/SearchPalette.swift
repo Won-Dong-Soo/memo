@@ -51,6 +51,7 @@ final class SearchPaletteController {
     private let model: SearchModel
     private let panel = SearchPalette()
     private var hosting: NSHostingView<SearchPaletteView>?
+    private var resignObserver: NSObjectProtocol?
 
     var onOpenNote: ((UUID) -> Void)?
     var onDeleteNote: ((UUID) -> Void)?
@@ -58,9 +59,25 @@ final class SearchPaletteController {
     init(store: OutboxStore) {
         self.store = store
         self.model = SearchModel(store: store)
+        panel.onCancel = { [weak self] in self?.hide() }
+        // 바깥을 클릭하면 검색 팔레트를 닫습니다.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.hide() }
+        }
+    }
+
+    deinit {
+        if let resignObserver {
+            NotificationCenter.default.removeObserver(resignObserver)
+        }
     }
 
     var isVisible: Bool { panel.isVisible }
+    var isKeyWindow: Bool { panel.isKeyWindow }
 
     func toggle() {
         if panel.isVisible { hide() } else { show() }
@@ -109,8 +126,14 @@ final class SearchPaletteController {
 }
 
 final class SearchPalette: NSPanel {
+    var onCancel: (() -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
 
     init() {
         super.init(
@@ -161,6 +184,13 @@ struct SearchPaletteView: View {
                 Text("\(model.results.count)")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.tertiary)
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("닫기 (esc)", "Close (esc)"))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 13)
@@ -234,6 +264,7 @@ struct SearchPaletteView: View {
             onClose()
             return .handled
         }
+        .onExitCommand(perform: onClose)
         .onKeyPress(.return) {
             openSelected()
             return .handled

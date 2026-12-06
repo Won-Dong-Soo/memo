@@ -13,12 +13,16 @@ final class NoteViewerController {
         self.store = store
     }
 
+    var isVisible: Bool { window?.isVisible ?? false }
+
+    func owns(_ candidate: NSWindow) -> Bool { window === candidate }
+
     func show(noteID: UUID) {
         let view = NoteViewerView(
             store: store,
             noteID: noteID,
             onOpenNote: { [weak self] id in self?.show(noteID: id) },
-            onClose: { [weak self] in self?.window?.close() }
+            onClose: { [weak self] in self?.close() }
         )
         let hosting = NSHostingView(rootView: view)
 
@@ -26,24 +30,45 @@ final class NoteViewerController {
             window.contentView = hosting
             window.makeKeyAndOrderFront(nil)
         } else {
-            let window = NSWindow(
+            // 전체 화면 콘텐츠(.fullSizeContentView)를 쓰면 신호등이 콘텐츠 아래로 들어가
+            // 닫기 버튼이 먹히지 않는 경우가 있어, 표준 타이틀바 창으로 띄웁니다.
+            let window = DismissableWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 560, height: 540),
-                styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                styleMask: [.titled, .closable, .resizable],
                 backing: .buffered,
                 defer: false
             )
             window.title = L10n.t("메모", "Memo")
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.isMovableByWindowBackground = true
             window.contentView = hosting
             window.contentMinSize = NSSize(width: 420, height: 320)
             window.isReleasedWhenClosed = false
+            window.onCancel = { [weak self] in self?.close() }
             window.center()
             window.makeKeyAndOrderFront(nil)
             self.window = window
         }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func close() {
+        window?.orderOut(nil)
+        window?.close()
+    }
+
+    /// 키 창이 이 뷰어라면 닫고 true를 돌려줍니다.
+    func closeIfVisible() -> Bool {
+        guard isVisible else { return false }
+        close()
+        return true
+    }
+}
+
+/// Esc(cancelOperation)로 닫히는 표준 창.
+final class DismissableWindow: NSWindow {
+    var onCancel: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
     }
 }
 
@@ -97,7 +122,7 @@ struct NoteViewerView: View {
                 Spacer()
                 HStack {
                     Spacer()
-                    Button(L10n.t("닫기", "Close"), action: onClose)
+                    Button(L10n.t("닫기 (esc)", "Close (esc)"), action: onClose)
                         .memoGlassButton(prominent: true)
                 }
             }
@@ -106,6 +131,7 @@ struct NoteViewerView: View {
         .padding(.top, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onExitCommand(perform: onClose)
     }
 
     private func header(_ note: Note) -> some View {
@@ -199,7 +225,7 @@ struct NoteViewerView: View {
                 }
             }
             .memoGlassButton(prominent: true)
-            Button(L10n.t("닫기", "Close"), action: onClose)
+            Button(L10n.t("닫기 (esc)", "Close (esc)"), action: onClose)
                 .memoGlassButton()
         }
     }
