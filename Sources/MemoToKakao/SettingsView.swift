@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var apiKeyDraft = ""
     @State private var clientSecretDraft = ""
     @State private var searchQuery = ""
+    @State private var vaultMessage: String?
 
     var body: some View {
         ScrollView {
@@ -196,6 +197,60 @@ struct SettingsView: View {
                 } label: {
                     Label("기록 검색", systemImage: "magnifyingglass")
                 }
+
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        let vaultNotes = store.notes.filter { $0.isVaultNote }
+                        if vaultNotes.isEmpty {
+                            Text("볼트에 저장된 메모가 없습니다.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(Array(vaultNotes.prefix(6))) { note in
+                                HStack {
+                                    Text("\(MessageFormatter.timeFormatter.string(from: note.createdAt)) · \(note.tags.map { "#\($0)" }.joined(separator: " "))")
+                                        .font(.caption)
+                                    Spacer()
+                                    Button("본문 복사") {
+                                        copyVaultBody(id: note.id)
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                        if let vaultMessage {
+                            Text(vaultMessage)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("#private/#vault 본문은 AES-GCM으로 암호화되어 이 맥에만 저장됩니다.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(6)
+                } label: {
+                    Label("프라이버시 볼트", systemImage: "lock.fill")
+                }
+
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 6) {
+                        let actions = ActionLog.read()
+                        if actions.isEmpty {
+                            Text("라우팅된 액션 초안이 없습니다.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(Array(actions.prefix(5))) { action in
+                                Text("\(action.kind == "todo" ? "미리알림" : "캘린더") 초안 · \(action.text)")
+                                    .font(.caption)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding(6)
+                } label: {
+                    Label("액션 초안", systemImage: "checklist")
+                }
             }
             .padding(20)
         }
@@ -203,6 +258,20 @@ struct SettingsView: View {
         .onAppear {
             apiKeyDraft = settings.restAPIKey
             clientSecretDraft = settings.clientSecret
+        }
+    }
+
+    private func copyVaultBody(id: UUID) {
+        do {
+            guard let text = try VaultStore.load(id: id) else {
+                vaultMessage = "볼트 본문을 찾지 못했습니다."
+                return
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            vaultMessage = "볼트 본문을 클립보드에 복사했습니다."
+        } catch {
+            vaultMessage = error.localizedDescription
         }
     }
 }
