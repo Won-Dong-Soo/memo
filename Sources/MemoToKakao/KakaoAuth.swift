@@ -70,7 +70,7 @@ final class KakaoAuth: ObservableObject {
             URLQueryItem(name: "client_id", value: key),
             URLQueryItem(name: "redirect_uri", value: settings.redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: "talk_message"),
+            // scope를 지정하지 않으면 콘솔 [카카오 로그인] > [동의항목] 설정을 그대로 사용합니다.
             URLQueryItem(name: "state", value: state)
         ]
         guard let url = components?.url else {

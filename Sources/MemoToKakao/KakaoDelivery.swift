@@ -51,11 +51,15 @@ enum KakaoDelivery {
             throw KakaoSendError.failed("전송 응답을 받지 못했습니다.")
         }
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? JSONDecoder().decode(KakaoMessageErrorBody.self, from: data))?.msg
+            let body = try? JSONDecoder().decode(KakaoMessageErrorBody.self, from: data)
+            let message = body?.msg
                 ?? String(data: data, encoding: .utf8)
                 ?? "알 수 없는 오류"
             if http.statusCode == 401 {
                 throw KakaoSendError.unauthorized(message)
+            }
+            if body?.code == -402 {
+                throw KakaoSendError.failed("권한 부족: 카카오 콘솔 [카카오 로그인] > [동의항목]에서 '카카오톡 메시지 전송(talk_message)'을 켠 뒤 앱에서 다시 로그인하세요.")
             }
             throw KakaoSendError.failed("카카오 전송 실패 (\(http.statusCode)): \(message)")
         }
@@ -71,4 +75,5 @@ enum KakaoDelivery {
 
 private struct KakaoMessageErrorBody: Decodable {
     let msg: String?
+    let code: Int?
 }
