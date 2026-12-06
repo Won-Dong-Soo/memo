@@ -3,6 +3,8 @@ import Combine
 
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
+    static let defaultChainDelay = 1.5
+    static let chainDelayRange = 0.5...3.0
 
     private let defaults = UserDefaults.standard
     private enum Keys {
@@ -14,6 +16,7 @@ final class AppSettings: ObservableObject {
         static let weeklyEcho = "weeklyEchoEnabled"
         static let caretAnchoring = "caretAnchoringEnabled"
         static let kakaoAutomation = "kakaoAutomationEnabled"
+        static let chainDelay = "chainDelay"
     }
 
     @Published var redirectURI: String {
@@ -54,6 +57,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(kakaoAutomationEnabled, forKey: Keys.kakaoAutomation) }
     }
 
+    /// 더블 프레스로 메모를 이어 쓰는 판정 시간 (초, 기본 1.5)
+    @Published var chainDelay: Double {
+        didSet { defaults.set(chainDelay, forKey: Keys.chainDelay) }
+    }
+
     @Published private(set) var restAPIKey: String
     @Published private(set) var clientSecret: String
 
@@ -70,6 +78,12 @@ final class AppSettings: ObservableObject {
         weeklyEchoEnabled = defaults.bool(forKey: Keys.weeklyEcho)
         caretAnchoringEnabled = defaults.object(forKey: Keys.caretAnchoring) as? Bool ?? true
         kakaoAutomationEnabled = defaults.bool(forKey: Keys.kakaoAutomation)
+        let storedDelay = defaults.object(forKey: Keys.chainDelay) as? Double ?? Self.defaultChainDelay
+        if storedDelay.isFinite {
+            chainDelay = min(max(storedDelay, Self.chainDelayRange.lowerBound), Self.chainDelayRange.upperBound)
+        } else {
+            chainDelay = Self.defaultChainDelay
+        }
         restAPIKey = KeychainStore.read(account: Keys.apiKeyAccount) ?? ""
         clientSecret = KeychainStore.read(account: Keys.clientSecretAccount) ?? ""
     }

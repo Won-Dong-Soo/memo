@@ -222,6 +222,27 @@ struct SettingsView: View {
             Toggle(L10n.t("컨텍스트 스니퍼 — 전면 앱·창 제목 기록", "Context sniffer — record frontmost app and window title"), isOn: $settings.contextSnifferEnabled)
             Toggle(L10n.t("위클리 에코 — 일요일 21시 요약 전송", "Weekly echo — send a recap Sundays at 21:00"), isOn: $settings.weeklyEchoEnabled)
             Toggle(L10n.t("카카오톡 자동 입력 (접근성 권한, 실험적)", "KakaoTalk auto-fill (Accessibility, experimental)"), isOn: $settings.kakaoAutomationEnabled)
+
+            HStack(spacing: 10) {
+                Text(L10n.t("메모 체이닝 지연", "Memo chaining delay"))
+                    .font(.callout)
+                Spacer()
+                Slider(value: $settings.chainDelay, in: AppSettings.chainDelayRange, step: 0.1)
+                    .frame(width: 170)
+                Text(String(format: "%.1f", settings.chainDelay))
+                    .font(.callout.monospacedDigit())
+                    .frame(width: 30, alignment: .trailing)
+                Text(L10n.t("초", "s"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Text(L10n.t(
+                "이 시간 안에 단축키를 다시 누르면 마지막 메모의 태그를 이어 씁니다.",
+                "Press the shortcut again within this window to continue the last memo's tags."
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
             Text(L10n.t(
                 "#private/#vault 태그는 카톡으로 보내지 않고 로컬 암호화 볼트에 저장합니다. /link <url>, /todo <text>, /cal <text> 슬래시 커맨드를 지원합니다.",
                 "Notes tagged #private/#vault stay in the encrypted local vault. Slash commands: /link <url>, /todo <text>, /cal <text>."
@@ -230,8 +251,8 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             Text(L10n.t(
-                "자동 입력은 카카오톡에 열려 있는 대화방에 AX로 입력합니다. 실패하면 API 재시도 후 클립보드로 폴백합니다.",
-                "Auto-fill types into the chat currently open in KakaoTalk via AX. On failure it retries the API, then falls back to the clipboard."
+                "자동 입력은 카카오톡의 '나와의 채팅' 방이 확인될 때만 AX로 입력하며, 카카오톡을 활성화하지 않습니다. 실패하면 API 재시도 후 클립보드로 폴백합니다.",
+                "Auto-fill types into KakaoTalk's 'My Chat' room only when it is confirmed, without activating KakaoTalk. On failure it retries the API, then falls back to the clipboard."
             ))
             .font(.caption)
             .foregroundStyle(.secondary)

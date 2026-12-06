@@ -47,11 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
 
                 let now = Date()
-                let isDoublePress = now.timeIntervalSince(self.lastHotkeyAt) < 1.5
+                let chainDelay = self.settings.chainDelay
+                let isDoublePress = now.timeIntervalSince(self.lastHotkeyAt) < chainDelay
                 self.lastHotkeyAt = now
 
                 if self.capture.isVisible {
-                    // 열린 패널에서 1.5초 안에 다시 누르면 hide가 아니라 체이닝입니다.
+                    // 설정한 체이닝 지연 시간 안에 다시 누르면 hide가 아니라 체이닝입니다.
                     if isDoublePress, let last = self.store.notes.first {
                         let tags = last.tags.map { "#\($0) " }.joined()
                         self.capture.chain(prefill: tags)
@@ -61,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
 
-                // 보너스: 1.5초 안에 두 번 누르면 마지막 메모의 태그를 이어 씁니다.
+                // 보너스: 설정한 지연 시간 안에 두 번 누르면 마지막 메모의 태그를 이어 씁니다.
                 if isDoublePress, let last = self.store.notes.first {
                     let tags = last.tags.map { "#\($0) " }.joined()
                     self.capture.show(prefill: tags)
