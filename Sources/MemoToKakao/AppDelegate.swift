@@ -18,7 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var quitMenuItem: NSMenuItem!
     private var capture: CapturePanelController!
     private var settingsWindow: NSWindow?
-    private var glassControlsInstalled = false
     private var lastHotkeyAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -193,6 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.styleMask.insert(.fullSizeContentView)
+            // macOS 27의 네이티브 Liquid Glass 신호등이 이 타이틀바 스타일에서 렌더링됩니다.
+            window.toolbarStyle = .unifiedCompact
+            window.titlebarSeparatorStyle = .none
             window.isMovableByWindowBackground = true
             window.backgroundColor = .windowBackgroundColor
             window.contentView = hosting
@@ -204,12 +206,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
-
-        // 표준 신호등을 같은 자리의 Liquid Glass 버튼으로 교체합니다.
-        if let window = settingsWindow, !glassControlsInstalled {
-            glassControlsInstalled = true
-            installGlassWindowControls(on: window)
-        }
     }
 
     private func login() {
