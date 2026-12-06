@@ -221,6 +221,10 @@ struct SettingsView: View {
             Toggle(L10n.t("커서 근처에 패널 표시 (접근성 권한 필요)", "Show panel near the caret (Accessibility permission)"), isOn: $settings.caretAnchoringEnabled)
             Toggle(L10n.t("컨텍스트 스니퍼 — 전면 앱·창 제목 기록", "Context sniffer — record frontmost app and window title"), isOn: $settings.contextSnifferEnabled)
             Toggle(L10n.t("위클리 에코 — 일요일 21시 요약 전송", "Weekly echo — send a recap Sundays at 21:00"), isOn: $settings.weeklyEchoEnabled)
+            Toggle(L10n.t("메뉴바에 캡처 리듬 표시 — 오늘 캡처 수·연속 사용일", "Show capture rhythm in menu bar — today's captures · streak"), isOn: $settings.captureRhythmEnabled)
+            Text(L10n.t("게임화 없이 숫자만 조용히 표시합니다.", "Numbers only — no gamification."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Toggle(L10n.t("카카오톡 자동 입력 (접근성 권한, 실험적)", "KakaoTalk auto-fill (Accessibility, experimental)"), isOn: $settings.kakaoAutomationEnabled)
 
             HStack(spacing: 10) {

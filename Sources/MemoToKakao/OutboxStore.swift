@@ -1,6 +1,39 @@
 import Foundation
 import Combine
 
+/// ⑬ 캡처 리듬: 오늘 캡처 수와 연속 사용일을 계산합니다.
+enum CaptureRhythm {
+    static func todayCount(notes: [Note], now: Date = Date(), calendar: Calendar = .current) -> Int {
+        notes.lazy.filter {
+            $0.isWeekly != true && calendar.isDate($0.createdAt, inSameDayAs: now)
+        }.count
+    }
+
+    static func streak(notes: [Note], now: Date = Date(), calendar: Calendar = .current) -> Int {
+        let days = Set(
+            notes.lazy
+                .filter { $0.isWeekly != true }
+                .map { calendar.startOfDay(for: $0.createdAt) }
+        )
+        guard !days.isEmpty else { return 0 }
+
+        // 오늘 아직 캡처하지 않았어도 어제까지의 연속 기록은 유지합니다.
+        var cursor = calendar.startOfDay(for: now)
+        if !days.contains(cursor) {
+            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: cursor) else { return 0 }
+            cursor = yesterday
+        }
+
+        var count = 0
+        while days.contains(cursor) {
+            count += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = previous
+        }
+        return count
+    }
+}
+
 @MainActor
 final class OutboxStore: ObservableObject {
     @Published private(set) var notes: [Note] = []
@@ -72,10 +105,8 @@ final class OutboxStore: ObservableObject {
 
     var vaultCount: Int { notes.filter { $0.isVaultNote }.count }
 
-    var todayCount: Int {
-        let calendar = Calendar.current
-        return notes.filter { calendar.isDateInToday($0.createdAt) }.count
-    }
+    var todayCount: Int { CaptureRhythm.todayCount(notes: notes) }
+    var captureStreak: Int { CaptureRhythm.streak(notes: notes) }
 
     /// ④ 200자 예산: 잘린 메모의 전문을 항상 아카이브해 노트 링크에서 복원할 수 있게 합니다.
     func archiveFullBody(_ text: String, for id: UUID) {

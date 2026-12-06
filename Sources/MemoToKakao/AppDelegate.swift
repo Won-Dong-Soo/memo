@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Carbon.HIToolbox
+import Combine
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -19,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var capture: CapturePanelController!
     private var settingsWindow: NSWindow?
     private var lastHotkeyAt = Date.distantPast
+    private var rhythmTimer: Timer?
+    private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMainMenu()
@@ -45,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         configureStatusItem()
+        bindCaptureRhythm()
 
         hotkey.onTrigger = { [weak self] in
             Task { @MainActor in
@@ -87,6 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         pipeline.stop()
         weeklyEcho.stop()
+        rhythmTimer?.invalidate()
+        cancellables.removeAll()
     }
 
     private func configureMainMenu() {
@@ -121,10 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func configureStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: "MemoToKakao")
             button.image?.isTemplate = true
+            button.imagePosition = .imageLeading
             button.toolTip = "MemoToKakao · ⌃⌥M"
         }
 
@@ -154,12 +161,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quitMenuItem)
 
         statusItem.menu = menu
+        updateCaptureRhythmTitle()
+    }
+
+    private func bindCaptureRhythm() {
+        store.$notes
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.updateCaptureRhythmTitle() }
+            }
+            .store(in: &cancellables)
+
+        settings.$captureRhythmEnabled
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.updateCaptureRhythmTitle() }
+            }
+            .store(in: &cancellables)
+
+        settings.$language
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.updateCaptureRhythmTitle() }
+            }
+            .store(in: &cancellables)
+
+        // 자정이 지나도 메뉴바의 오늘 캡처 수/연속일이 갱신되도록 주기적으로 확인합니다.
+        rhythmTimer?.invalidate()
+        rhythmTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateCaptureRhythmTitle() }
+        }
+    }
+
+    private func updateCaptureRhythmTitle() {
+        guard let button = statusItem?.button else { return }
+        guard settings.captureRhythmEnabled else {
+            button.title = ""
+            button.toolTip = "MemoToKakao · ⌃⌥M"
+            return
+        }
+
+        let today = store?.todayCount ?? 0
+        let streak = store?.captureStreak ?? 0
+        button.title = L10n.t("\(today) · \(streak)일", "\(today) · \(streak)d")
+        button.toolTip = L10n.t(
+            "오늘 캡처 \(today)건 · 연속 \(streak)일",
+            "\(today) captures today · \(streak)-day streak"
+        )
+        button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        updateCaptureRhythmTitle()
         summaryItem.title = L10n.t(
-            "오늘 \(store.todayCount)건 · 대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)",
-            "Today \(store.todayCount) · \(store.pending.count) pending · \(store.sentCount) sent · \(pipeline.lastStatus)"
+            "오늘 캡처 \(store.todayCount)건 · 연속 \(store.captureStreak)일 · 대기 \(store.pending.count)건 · 완료 \(store.sentCount)건 · \(pipeline.lastStatus)",
+            "Today \(store.todayCount) captures · \(store.captureStreak)-day streak · \(store.pending.count) pending · \(store.sentCount) sent · \(pipeline.lastStatus)"
         )
         openCaptureItem.title = L10n.t("메모 열기 (⌃⌥M)", "Open memo (⌃⌥M)")
         settingsMenuItem.title = L10n.t("설정…", "Settings…")

@@ -16,6 +16,7 @@ final class AppSettings: ObservableObject {
         static let clientSecretAccount = "kakao-client-secret"
         static let contextSniffer = "contextSnifferEnabled"
         static let weeklyEcho = "weeklyEchoEnabled"
+        static let captureRhythm = "captureRhythmEnabled"
         static let caretAnchoring = "caretAnchoringEnabled"
         static let kakaoAutomation = "kakaoAutomationEnabled"
         static let chainDelay = "chainDelay"
@@ -48,6 +49,11 @@ final class AppSettings: ObservableObject {
                 defaults.set(Date(), forKey: WeeklyEchoKeys.enabledAt)
             }
         }
+    }
+
+    /// ⑬ 메뉴바 캡처 리듬 표시 (기본 ON)
+    @Published var captureRhythmEnabled: Bool {
+        didSet { defaults.set(captureRhythmEnabled, forKey: Keys.captureRhythm) }
     }
 
     /// ② 커서 앵커드 패널 (기본 ON, 권한 없으면 자동 폴백)
@@ -84,6 +90,7 @@ final class AppSettings: ObservableObject {
         language = L10n.language
         contextSnifferEnabled = defaults.bool(forKey: Keys.contextSniffer)
         weeklyEchoEnabled = defaults.bool(forKey: Keys.weeklyEcho)
+        captureRhythmEnabled = defaults.object(forKey: Keys.captureRhythm) as? Bool ?? true
         caretAnchoringEnabled = defaults.object(forKey: Keys.caretAnchoring) as? Bool ?? true
         kakaoAutomationEnabled = defaults.bool(forKey: Keys.kakaoAutomation)
         let storedDelay = defaults.object(forKey: Keys.chainDelay) as? Double ?? Self.defaultChainDelay

@@ -133,6 +133,56 @@ enum SelfTest {
             WeeklyEcho.lastScheduledDate(before: sunday22, calendar: scheduleCalendar) == sunday21
         )
 
+        // ⑬ 캡처 리듬
+        var rhythmCalendar = Calendar(identifier: .gregorian)
+        rhythmCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let rhythmNow = rhythmCalendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 6, hour: 12)
+        )!
+        let rhythmYesterday = rhythmCalendar.date(byAdding: .day, value: -1, to: rhythmNow)!
+        let rhythmTwoDaysAgo = rhythmCalendar.date(byAdding: .day, value: -2, to: rhythmNow)!
+        var rhythmTodayNote = Note(body: "오늘 캡처")
+        rhythmTodayNote.createdAt = rhythmNow
+        var rhythmYesterdayNote = Note(body: "어제 캡처")
+        rhythmYesterdayNote.createdAt = rhythmYesterday
+        var rhythmTwoDaysAgoNote = Note(body: "그제 캡처")
+        rhythmTwoDaysAgoNote.createdAt = rhythmTwoDaysAgo
+        check(
+            "rhythm counts today's captures",
+            CaptureRhythm.todayCount(
+                notes: [rhythmTodayNote, rhythmYesterdayNote],
+                now: rhythmNow,
+                calendar: rhythmCalendar
+            ) == 1
+        )
+        check(
+            "rhythm streak includes consecutive days",
+            CaptureRhythm.streak(
+                notes: [rhythmTodayNote, rhythmYesterdayNote, rhythmTwoDaysAgoNote],
+                now: rhythmNow,
+                calendar: rhythmCalendar
+            ) == 3
+        )
+        check(
+            "rhythm keeps yesterday's streak",
+            CaptureRhythm.streak(
+                notes: [rhythmYesterdayNote, rhythmTwoDaysAgoNote],
+                now: rhythmNow,
+                calendar: rhythmCalendar
+            ) == 2
+        )
+        var rhythmWeeklyNote = Note(body: "위클리")
+        rhythmWeeklyNote.createdAt = rhythmNow
+        rhythmWeeklyNote.isWeekly = true
+        check(
+            "rhythm excludes weekly echoes",
+            CaptureRhythm.todayCount(
+                notes: [rhythmWeeklyNote],
+                now: rhythmNow,
+                calendar: rhythmCalendar
+            ) == 0
+        )
+
         // 링크 오버라이드 + 볼트 마스킹
         var overrideNote = Note(body: "메모")
         overrideNote.linkOverride = "https://example.com/x"
