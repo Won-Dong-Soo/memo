@@ -24,16 +24,5 @@
     <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLName</key>
-            <string>com.wondongsoo.memotokakao.oauth</string>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>memotokakao</string>
-            </array>
-        </dict>
-    </array>
 </dict>
 </plist>

@@ -1,6 +1,5 @@
 import Foundation
 import AppKit
-import AuthenticationServices
 import Combine
 
 enum KakaoError: LocalizedError {
@@ -20,17 +19,15 @@ struct KakaoTokens: Codable {
     var refreshExpiresAt: Date?
 }
 
-final class KakaoAuth: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
+final class KakaoAuth: ObservableObject {
     @Published private(set) var tokens: KakaoTokens?
     @Published private(set) var lastError: String?
     @Published private(set) var isAuthorizing = false
 
     private let tokenAccount = "kakao-tokens"
-    private var session: ASWebAuthenticationSession?
-    private weak var anchorWindow: NSWindow?
+    private var server: LoopbackRedirectServer?
 
-    override init() {
-        super.init()
+    init() {
         if let raw = KeychainStore.read(account: tokenAccount),
            let data = raw.data(using: .utf8) {
             tokens = try? JSONDecoder().decode(KakaoTokens.self, from: data)
@@ -39,10 +36,6 @@ final class KakaoAuth: NSObject, ObservableObject, ASWebAuthenticationPresentati
 
     var isLoggedIn: Bool { tokens != nil }
 
-    func setAnchorWindow(_ window: NSWindow?) {
-        anchorWindow = window
-    }
-
     func report(_ message: String) {
         lastError = message
     }
@@ -50,28 +43,57 @@ final class KakaoAuth: NSObject, ObservableObject, ASWebAuthenticationPresentati
     func login(settings: AppSettings) async throws {
         let key = settings.restAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw KakaoError.message("REST API 키를 먼저 저장하세요.") }
-        guard let redirect = URL(string: settings.redirectURI), let scheme = redirect.scheme else {
-            throw KakaoError.message("리다이렉트 URI 형식이 올바르지 않습니다.")
+
+        guard let redirectURL = URL(string: settings.redirectURI),
+              let scheme = redirectURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw KakaoError.message("리다이렉트 URI는 http:// 또는 https:// 주소여야 합니다. 카카오는 커스텀 스킴을 허용하지 않습니다. 예: http://127.0.0.1:8765/oauth")
         }
+        guard let host = redirectURL.host, host == "127.0.0.1" || host == "localhost" else {
+            throw KakaoError.message("데스크톱 앱은 로컬 콜백을 사용해야 합니다. 리다이렉트 URI를 http://127.0.0.1:8765/oauth 로 바꾸세요.")
+        }
+        guard let port = redirectURL.port, let port16 = UInt16(exactly: port) else {
+            throw KakaoError.message("리다이렉트 URI에 포트가 필요합니다. 예: http://127.0.0.1:8765/oauth")
+        }
+
+        let state = UUID().uuidString
+        let server = try LoopbackRedirectServer(
+            port: port16,
+            path: redirectURL.path.isEmpty ? "/" : redirectURL.path,
+            expectedState: state
+        )
+        self.server = server
+        defer { self.server = nil }
 
         var components = URLComponents(string: "https://kauth.kakao.com/oauth/authorize")
         components?.queryItems = [
             URLQueryItem(name: "client_id", value: key),
             URLQueryItem(name: "redirect_uri", value: settings.redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: "talk_message")
+            URLQueryItem(name: "scope", value: "talk_message"),
+            URLQueryItem(name: "state", value: state)
         ]
         guard let url = components?.url else {
             throw KakaoError.message("인가 URL을 만들지 못했습니다.")
         }
 
-        let code = try await authorize(url: url, callbackScheme: scheme)
-        try await requestToken(fields: [
-            "grant_type": "authorization_code",
-            "client_id": key,
-            "redirect_uri": settings.redirectURI,
-            "code": code
-        ])
+        isAuthorizing = true
+        defer { isAuthorizing = false }
+
+        guard NSWorkspace.shared.open(url) else {
+            throw KakaoError.message("브라우저를 열지 못했습니다.")
+        }
+
+        let code = try await server.start()
+        try await requestToken(
+            fields: [
+                "grant_type": "authorization_code",
+                "client_id": key,
+                "redirect_uri": settings.redirectURI,
+                "code": code
+            ],
+            settings: settings
+        )
         lastError = nil
     }
 
@@ -83,11 +105,15 @@ final class KakaoAuth: NSObject, ObservableObject, ASWebAuthenticationPresentati
         guard let refresh = tokens.refreshToken else {
             throw KakaoError.message("리프레시 토큰이 없습니다. 다시 로그인하세요.")
         }
-        try await requestToken(fields: [
-            "grant_type": "refresh_token",
-            "client_id": settings.restAPIKey,
-            "refresh_token": refresh
-        ], keepingRefresh: refresh)
+        try await requestToken(
+            fields: [
+                "grant_type": "refresh_token",
+                "client_id": settings.restAPIKey,
+                "refresh_token": refresh
+            ],
+            keepingRefresh: refresh,
+            settings: settings
+        )
         guard let refreshed = self.tokens else {
             throw KakaoError.message("토큰 갱신에 실패했습니다.")
         }
@@ -95,54 +121,33 @@ final class KakaoAuth: NSObject, ObservableObject, ASWebAuthenticationPresentati
     }
 
     func logout() {
+        server?.cancel()
+        server = nil
         tokens = nil
         KeychainStore.delete(account: tokenAccount)
-        session?.cancel()
-        session = nil
     }
 
-    private func authorize(url: URL, callbackScheme: String) async throws -> String {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
-            isAuthorizing = true
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { [weak self] callbackURL, error in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.session = nil
-                    self.isAuthorizing = false
-                    if let error {
-                        continuation.resume(throwing: KakaoError.message("로그인 실패: \(error.localizedDescription)"))
-                        return
-                    }
-                    guard let callbackURL,
-                          let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
-                          let code = components.queryItems?.first(where: { $0.name == "code" })?.value else {
-                        continuation.resume(throwing: KakaoError.message("인가 코드를 받지 못했습니다."))
-                        return
-                    }
-                    continuation.resume(returning: code)
-                }
-            }
-            session.presentationContextProvider = self
-            session.prefersEphemeralWebBrowserSession = false
-            self.session = session
-            if !session.start() {
-                self.session = nil
-                self.isAuthorizing = false
-                continuation.resume(throwing: KakaoError.message("로그인 창을 열지 못했습니다. 설정 창이 화면에 있는지 확인하세요."))
-            }
-        }
-    }
-
-    private func requestToken(fields: [String: String], keepingRefresh: String? = nil) async throws {
+    private func requestToken(
+        fields: [String: String],
+        keepingRefresh: String? = nil,
+        settings: AppSettings
+    ) async throws {
         guard let url = URL(string: "https://kauth.kakao.com/oauth/token") else {
             throw KakaoError.message("토큰 URL 생성 실패")
         }
+
+        var allFields = fields
+        let secret = settings.clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            allFields["client_secret"] = secret
+        }
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
 
         var components = URLComponents()
-        components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.queryItems = allFields.map { URLQueryItem(name: $0.key, value: $0.value) }
         request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -172,12 +177,6 @@ final class KakaoAuth: NSObject, ObservableObject, ASWebAuthenticationPresentati
            let raw = String(data: encoded, encoding: .utf8) {
             KeychainStore.save(raw, account: tokenAccount)
         }
-    }
-
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        if let anchorWindow, anchorWindow.isVisible { return anchorWindow }
-        if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) { return window }
-        return NSWindow()
     }
 }
 

@@ -11,6 +11,7 @@ struct SettingsView: View {
     let onRetryAll: () -> Void
 
     @State private var apiKeyDraft = ""
+    @State private var clientSecretDraft = ""
 
     var body: some View {
         ScrollView {
@@ -35,6 +36,13 @@ struct SettingsView: View {
                                 settings.setRestAPIKey(apiKeyDraft)
                             }
                         }
+                        HStack {
+                            SecureField("클라이언트 시크릿 (사용 중일 때만)", text: $clientSecretDraft)
+                                .textFieldStyle(.roundedBorder)
+                            Button("저장") {
+                                settings.setClientSecret(clientSecretDraft)
+                            }
+                        }
                         HStack(spacing: 8) {
                             Circle()
                                 .fill(auth.isLoggedIn ? Color.green : Color.orange)
@@ -54,7 +62,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.red)
                                 .textSelection(.enabled)
                         }
-                        Text("카카오 콘솔에서 '카카오톡 메시지 전송(talk_message)' 동의항목을 사용으로 켜고, 아래 리다이렉트 URI를 그대로 등록하세요. 클라이언트 시크릿은 '사용 안 함'이어야 합니다.")
+                        Text("카카오 콘솔의 [앱] > [플랫폼 키] > REST API 키에 아래 리다이렉트 URI를 그대로 등록하고, [카카오 로그인] > [동의항목]에서 '카카오톡 메시지 전송(talk_message)'을 사용으로 켜세요. 클라이언트 시크릿을 켠 경우에만 위 칸에 입력합니다.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -118,6 +126,9 @@ struct SettingsView: View {
             .padding(20)
         }
         .frame(minWidth: 560, minHeight: 560)
-        .onAppear { apiKeyDraft = settings.restAPIKey }
+        .onAppear {
+            apiKeyDraft = settings.restAPIKey
+            clientSecretDraft = settings.clientSecret
+        }
     }
 }
