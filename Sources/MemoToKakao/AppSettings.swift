@@ -5,6 +5,8 @@ final class AppSettings: ObservableObject {
     static let shared = AppSettings()
     static let defaultChainDelay = 1.5
     static let chainDelayRange = 0.5...3.0
+    static let defaultUndoGateDuration = 0.6
+    static let undoGateRange = 0.3...2.0
 
     private let defaults = UserDefaults.standard
     private enum Keys {
@@ -17,6 +19,7 @@ final class AppSettings: ObservableObject {
         static let caretAnchoring = "caretAnchoringEnabled"
         static let kakaoAutomation = "kakaoAutomationEnabled"
         static let chainDelay = "chainDelay"
+        static let undoGateDuration = "undoGateDuration"
     }
 
     @Published var redirectURI: String {
@@ -62,6 +65,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(chainDelay, forKey: Keys.chainDelay) }
     }
 
+    /// 엔터 후 전송을 취소할 수 있는 언두 게이트 길이 (초, 기본 0.6)
+    @Published var undoGateDuration: Double {
+        didSet { defaults.set(undoGateDuration, forKey: Keys.undoGateDuration) }
+    }
+
     @Published private(set) var restAPIKey: String
     @Published private(set) var clientSecret: String
 
@@ -83,6 +91,12 @@ final class AppSettings: ObservableObject {
             chainDelay = min(max(storedDelay, Self.chainDelayRange.lowerBound), Self.chainDelayRange.upperBound)
         } else {
             chainDelay = Self.defaultChainDelay
+        }
+        let storedGate = defaults.object(forKey: Keys.undoGateDuration) as? Double ?? Self.defaultUndoGateDuration
+        if storedGate.isFinite {
+            undoGateDuration = min(max(storedGate, Self.undoGateRange.lowerBound), Self.undoGateRange.upperBound)
+        } else {
+            undoGateDuration = Self.defaultUndoGateDuration
         }
         restAPIKey = KeychainStore.read(account: Keys.apiKeyAccount) ?? ""
         clientSecret = KeychainStore.read(account: Keys.clientSecretAccount) ?? ""

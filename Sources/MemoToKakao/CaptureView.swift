@@ -49,16 +49,23 @@ struct CaptureRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if model.isHolding {
-                // ⑥ 0.6초 언두 게이트
+                // ⑥ 설정된 언두 게이트 길이
                 VStack(alignment: .leading, spacing: 5) {
-                    ProgressView(value: model.holdProgress)
-                        .progressViewStyle(.linear)
-                        .tint(Color.accentColor)
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.12))
+                            Capsule()
+                                .fill(Color.accentColor)
+                                .frame(width: proxy.size.width * CGFloat(min(max(model.holdProgress, 0), 1)))
+                        }
+                    }
+                    .frame(height: 4)
+                    .animation(nil, value: model.holdProgress)
                     Text(L10n.t("전송 중… esc 또는 ⌘Z로 취소", "Sending… esc or ⌘Z to cancel"))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
             footer
@@ -73,7 +80,6 @@ struct CaptureRootView: View {
         .shadow(color: .black.opacity(0.20), radius: 16, y: 6)
         // 창 가장자리에서 그림자가 잘려 검게 보이지 않도록 투명 여백을 둡니다.
         .padding(16)
-        .animation(.easeOut(duration: 0.18), value: model.isHolding)
     }
 
     private var header: some View {

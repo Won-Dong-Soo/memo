@@ -39,6 +39,8 @@ final class CapturePanelController {
     private var holdTask: Task<Void, Never>?
 
     var onSubmit: ((String, NoteContext?) -> Void)?
+    var onHide: (() -> Void)?
+    private var chainApplied = false
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -71,6 +73,7 @@ final class CapturePanelController {
         previousInputSource = InputSourceEcho.current()
         pendingContext = CaptureContext.snapshot(includeWindowTitle: settings.contextSnifferEnabled)
         model.prepareForShow(prefill: prefill)
+        chainApplied = !prefill.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         model.contextLabel = pendingContext?.appName
         positionPanel()
         NSApp.activate()
@@ -85,15 +88,17 @@ final class CapturePanelController {
             show(prefill: prefill)
             return
         }
+        // 한 캡처 안에서는 체이닝을 한 번만 적용합니다.
+        guard !chainApplied else { return }
 
         holdTask?.cancel()
         holdTask = nil
-
         let prefix = prefill.trimmingCharacters(in: .whitespacesAndNewlines)
         let existing = model.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let merged = [prefix, existing]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
+        chainApplied = true
         model.prepareForShow(prefill: merged)
         model.contextLabel = pendingContext?.appName
 
@@ -106,6 +111,7 @@ final class CapturePanelController {
         holdTask?.cancel()
         holdTask = nil
         model.isHolding = false
+        chainApplied = false
         panel.orderOut(nil)
 
         if let previousApp,
@@ -123,6 +129,7 @@ final class CapturePanelController {
         previousApp = nil
         previousInputSource = nil
         pendingContext = nil
+        onHide?()
     }
 
     func submit() {
@@ -136,18 +143,25 @@ final class CapturePanelController {
         model.isHolding = true
         model.holdProgress = 1
         holdTask?.cancel()
+        // 엔터를 누른 시점부터 게이트 시간을 계산합니다.
+        let start = ProcessInfo.processInfo.systemUptime
         holdTask = Task { @MainActor in
-            // 12단계 sleep은 메인 스레드 지터 때문에 진행 바가 일정하게 줄지 않습니다.
-            // 실제 경과 시간을 기준으로 60fps로 계산해 속도를 일정하게 유지합니다.
-            let start = ProcessInfo.processInfo.systemUptime
-            let duration = 0.6
+            // 실제 경과 시간을 기준으로 60fps로 계산해 진행 바가 일정한 속도로 줄어듭니다.
+            let duration = self.settings.undoGateDuration
+            // 마지막 60ms(게이트의 20% 이내)는 0 길이를 보여주는 데 사용해 총 길이를 설정값과 맞춥니다.
+            let zeroHold = min(0.06, duration * 0.2)
+            let shrinkDuration = max(duration - zeroHold, 0.01)
             while !Task.isCancelled {
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
-                let fraction = min(max(elapsed / duration, 0), 1)
+                let fraction = min(max(elapsed / shrinkDuration, 0), 1)
                 model.holdProgress = 1 - fraction
                 if fraction >= 1 { break }
                 try? await Task.sleep(nanoseconds: 16_000_000)
             }
+            guard !Task.isCancelled, model.isHolding else { return }
+            // 0 길이가 실제로 그려진 뒤 전송해, 전송 순간에 바가 최소가 되도록 합니다.
+            model.holdProgress = 0
+            try? await Task.sleep(nanoseconds: UInt64(zeroHold * 1_000_000_000))
             guard !Task.isCancelled, model.isHolding else { return }
             commit()
         }

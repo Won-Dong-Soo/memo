@@ -31,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         capture.onSubmit = { [weak self] text, context in
             self?.handleCapture(text, context: context)
         }
+        // 창을 닫을 때 더블 프레스 기준 시각을 초기화해, 바로 다시 열어도 자동 체이닝되지 않게 합니다.
+        capture.onHide = { [weak self] in
+            self?.lastHotkeyAt = .distantPast
+        }
 
         weeklyEcho = WeeklyEcho(store: store, settings: settings)
         weeklyEcho.onCompose = { [weak self] summary in
@@ -52,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.lastHotkeyAt = now
 
                 if self.capture.isVisible {
-                    // 설정한 체이닝 지연 시간 안에 다시 누르면 hide가 아니라 체이닝입니다.
+                    // 같은 단축키의 두 번째 입력은 체이닝, 그 외에는 창을 닫습니다.
                     if isDoublePress, let last = self.store.notes.first {
                         let tags = last.tags.map { "#\($0) " }.joined()
                         self.capture.chain(prefill: tags)

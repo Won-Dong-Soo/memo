@@ -224,6 +224,26 @@ struct SettingsView: View {
             Toggle(L10n.t("카카오톡 자동 입력 (접근성 권한, 실험적)", "KakaoTalk auto-fill (Accessibility, experimental)"), isOn: $settings.kakaoAutomationEnabled)
 
             HStack(spacing: 10) {
+                Text(L10n.t("언두 게이트 길이", "Undo gate duration"))
+                    .font(.callout)
+                Spacer()
+                Slider(value: $settings.undoGateDuration, in: AppSettings.undoGateRange, step: 0.1)
+                    .frame(width: 170)
+                Text(String(format: "%.1f", settings.undoGateDuration))
+                    .font(.callout.monospacedDigit())
+                    .frame(width: 30, alignment: .trailing)
+                Text(L10n.t("초", "s"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Text(L10n.t(
+                "엔터를 누른 뒤 이 시간 동안 진행 바가 줄어들며, esc 또는 ⌘Z로 취소할 수 있습니다.",
+                "After pressing Enter, the bar counts down for this long; press esc or ⌘Z to cancel."
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
                 Text(L10n.t("메모 체이닝 지연", "Memo chaining delay"))
                     .font(.callout)
                 Spacer()
