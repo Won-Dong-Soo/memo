@@ -40,7 +40,10 @@ enum MessageFormatter {
             overflow = note.isVaultNote ? nil : normalized
             truncated = !note.isVaultNote
         } else if normalized.count > budget {
-            body = String(normalized.prefix(budget - 1)) + "…"
+            // 잘린 본문에는 전문 길이를 남겨, 링크로 이어지는 이유를 메시지 안에서 알 수 있게 합니다.
+            let tail = L10n.t("… → 전문 \(normalized.count)자", "… → \(normalized.count) chars")
+            let keep = max(budget - tail.count, 0)
+            body = keep > 0 ? String(normalized.prefix(keep)) + tail : String(tail.prefix(budget))
             overflow = note.isVaultNote ? nil : normalized
             truncated = !note.isVaultNote
         }

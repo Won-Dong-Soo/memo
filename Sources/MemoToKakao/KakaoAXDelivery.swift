@@ -7,7 +7,8 @@ import ApplicationServices
 /// - 카카오톡을 활성화하지 않아 포커스 에코를 깨지 않습니다.
 /// - 전송 후 입력창이 비워졌거나 같은 텍스트의 말풍선이 생겼는지 확인합니다.
 enum KakaoAXDelivery {
-    static func send(text: String) -> Bool {
+    /// 비동기 함수이므로 MainActor 밖(협력 스레드)에서 실행됩니다. AX 순회와 대기가 UI를 멈추지 않습니다.
+    static func send(text: String) async -> Bool {
         guard AXIsProcessTrusted(), let app = kakaoApp() else { return false }
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
 
@@ -27,13 +28,13 @@ enum KakaoAXDelivery {
         guard reflected else { return false }
 
         // 앱이 값을 처리할 짧은 여유를 준 뒤 전송합니다.
-        Thread.sleep(forTimeInterval: 0.1)
+        try? await Task.sleep(nanoseconds: 100_000_000)
         guard AXUIElementPerformAction(sendButton, kAXPressAction as CFString) == .success else {
             return false
         }
 
         // 전송 반영 확인: 입력창이 비워졌거나 같은 텍스트의 말풍선이 나타나야 성공입니다.
-        Thread.sleep(forTimeInterval: 0.35)
+        try? await Task.sleep(nanoseconds: 350_000_000)
         let inputAfter = (stringAttribute(input, kAXValueAttribute) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if inputAfter.isEmpty { return true }

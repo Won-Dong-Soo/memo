@@ -19,6 +19,7 @@ struct KakaoTokens: Codable {
     var refreshExpiresAt: Date?
 }
 
+@MainActor
 final class KakaoAuth: ObservableObject {
     @Published private(set) var tokens: KakaoTokens?
     @Published private(set) var lastError: String?
@@ -26,6 +27,8 @@ final class KakaoAuth: ObservableObject {
 
     private let tokenAccount = "kakao-tokens"
     private var server: LoopbackRedirectServer?
+    private var refreshTask: Task<String, Error>?
+    private var refreshGeneration = 0
 
     init() {
         if let raw = KeychainStore.read(account: tokenAccount),
@@ -105,6 +108,7 @@ final class KakaoAuth: ObservableObject {
             ],
             settings: settings
         )
+        refreshTask = nil
         lastError = nil
     }
 
@@ -113,27 +117,54 @@ final class KakaoAuth: ObservableObject {
         if tokens.accessExpiresAt.timeIntervalSinceNow > 300 {
             return tokens.accessToken
         }
-        guard let refresh = tokens.refreshToken else {
+        return try await refresh(settings: settings)
+    }
+
+    /// 강제 갱신을 포함한 단일 비행(single-flight) 갱신. 동시에 여러 노트가 만료를 만나도 요청은 한 번만 나갑니다.
+    func refresh(settings: AppSettings) async throws -> String {
+        guard let tokens else { throw KakaoError.message(L10n.t("카카오 로그인이 필요합니다.", "Kakao sign-in is required.")) }
+        if let task = refreshTask {
+            return try await task.value
+        }
+        guard let refreshToken = tokens.refreshToken else {
             throw KakaoError.message(L10n.t("리프레시 토큰이 없습니다. 다시 로그인하세요.", "No refresh token. Sign in again."))
         }
-        try await requestToken(
-            fields: [
-                "grant_type": "refresh_token",
-                "client_id": settings.restAPIKey,
-                "refresh_token": refresh
-            ],
-            keepingRefresh: refresh,
-            settings: settings
-        )
-        guard let refreshed = self.tokens else {
-            throw KakaoError.message(L10n.t("토큰 갱신에 실패했습니다.", "Token refresh failed."))
+
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let task = Task { [weak self] () throws -> String in
+            guard let self else {
+                throw KakaoError.message(L10n.t("인증 객체가 해제되었습니다.", "The auth object was released."))
+            }
+            try await self.requestToken(
+                fields: [
+                    "grant_type": "refresh_token",
+                    "client_id": settings.restAPIKey,
+                    "refresh_token": refreshToken
+                ],
+                keepingRefresh: refreshToken,
+                settings: settings
+            )
+            guard let refreshed = self.tokens else {
+                throw KakaoError.message(L10n.t("토큰 갱신에 실패했습니다.", "Token refresh failed."))
+            }
+            return refreshed.accessToken
         }
-        return refreshed.accessToken
+        refreshTask = task
+        defer {
+            if refreshGeneration == generation {
+                refreshTask = nil
+            }
+        }
+        return try await task.value
     }
 
     func logout() {
         server?.cancel()
         server = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshGeneration += 1
         tokens = nil
         KeychainStore.delete(account: tokenAccount)
     }

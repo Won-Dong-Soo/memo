@@ -26,7 +26,7 @@ enum KakaoDelivery {
                 "web_url": formatted.linkURL,
                 "mobile_web_url": formatted.linkURL
             ],
-            "button_title": "노트 열기"
+            "button_title": L10n.t("노트 열기", "Open note")
         ]
 
         let jsonData = try JSONSerialization.data(withJSONObject: template)

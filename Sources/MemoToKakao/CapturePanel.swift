@@ -36,9 +36,10 @@ final class CapturePanelController {
     private var previousApp: NSRunningApplication?
     private var previousInputSource: TISInputSource?
     private var pendingContext: NoteContext?
+    private var pendingThreadID: UUID?
     private var holdTask: Task<Void, Never>?
 
-    var onSubmit: ((String, NoteContext?) -> Void)?
+    var onSubmit: ((String, NoteContext?, UUID?) -> Void)?
     var onHide: (() -> Void)?
     private var chainApplied = false
 
@@ -70,11 +71,13 @@ final class CapturePanelController {
         if panel.isVisible { hide() } else { show() }
     }
 
-    func show(prefill: String = "") {
+    func show(prefill: String = "", threadOf: UUID? = nil, threadHint: String? = nil) {
         previousApp = NSWorkspace.shared.frontmostApplication
         previousInputSource = InputSourceEcho.current()
         pendingContext = CaptureContext.snapshot(includeWindowTitle: settings.contextSnifferEnabled)
+        pendingThreadID = threadOf
         model.prepareForShow(prefill: prefill)
+        model.threadHint = threadHint
         chainApplied = !prefill.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         model.contextLabel = pendingContext?.appName
         positionPanel()
@@ -85,9 +88,9 @@ final class CapturePanelController {
 
     /// 패널이 이미 열려 있을 때 더블 프레스로 마지막 메모의 태그를 이어 씁니다.
     /// 기존에 입력하던 텍스트는 유지하고 태그를 앞에 붙입니다.
-    func chain(prefill: String = "") {
+    func chain(prefill: String = "", threadOf: UUID? = nil, threadHint: String? = nil) {
         guard panel.isVisible else {
-            show(prefill: prefill)
+            show(prefill: prefill, threadOf: threadOf, threadHint: threadHint)
             return
         }
         // 한 캡처 안에서는 체이닝을 한 번만 적용합니다.
@@ -101,7 +104,9 @@ final class CapturePanelController {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         chainApplied = true
+        pendingThreadID = threadOf
         model.prepareForShow(prefill: merged)
+        model.threadHint = threadHint
         model.contextLabel = pendingContext?.appName
 
         // 위치와 previousApp/previousInputSource/pendingContext는 첫 캡처의 것을 유지합니다.
@@ -131,6 +136,8 @@ final class CapturePanelController {
         previousApp = nil
         previousInputSource = nil
         pendingContext = nil
+        pendingThreadID = nil
+        model.threadHint = nil
         onHide?()
     }
 
@@ -192,12 +199,13 @@ final class CapturePanelController {
 
         let body = model.text
         let context = pendingContext
+        let threadID = pendingThreadID
         model.text = ""
         hide()
 
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        onSubmit?(trimmed, context)
+        onSubmit?(trimmed, context, threadID)
     }
 
     private func positionPanel() {

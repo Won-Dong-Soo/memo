@@ -7,6 +7,8 @@ final class AppSettings: ObservableObject {
     static let chainDelayRange = 0.5...3.0
     static let defaultUndoGateDuration = 0.6
     static let undoGateRange = 0.3...2.0
+    static let defaultLinkBase = "http://127.0.0.1:8766/note"
+    static let viewerPort: UInt16 = 8766
 
     private let defaults = UserDefaults.standard
     private enum Keys {
@@ -21,6 +23,7 @@ final class AppSettings: ObservableObject {
         static let kakaoAutomation = "kakaoAutomationEnabled"
         static let chainDelay = "chainDelay"
         static let undoGateDuration = "undoGateDuration"
+        static let vaultSilentSend = "vaultSilentSend"
     }
 
     @Published var redirectURI: String {
@@ -76,6 +79,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(undoGateDuration, forKey: Keys.undoGateDuration) }
     }
 
+    /// 볼트 메모를 카톡에 아무 흔적도 남기지 않을지 여부 (기본 OFF: "🔒 볼트에 저장됨"만 전송)
+    @Published var vaultSilentSend: Bool {
+        didSet { defaults.set(vaultSilentSend, forKey: Keys.vaultSilentSend) }
+    }
+
     @Published private(set) var restAPIKey: String
     @Published private(set) var clientSecret: String
 
@@ -86,13 +94,14 @@ final class AppSettings: ObservableObject {
         } else {
             redirectURI = "http://127.0.0.1:8765/oauth"
         }
-        linkBase = defaults.string(forKey: Keys.linkBase) ?? "https://example.com/n"
+        linkBase = Self.normalizedLinkBase(defaults.string(forKey: Keys.linkBase) ?? Self.defaultLinkBase)
         language = L10n.language
         contextSnifferEnabled = defaults.bool(forKey: Keys.contextSniffer)
         weeklyEchoEnabled = defaults.bool(forKey: Keys.weeklyEcho)
         captureRhythmEnabled = defaults.object(forKey: Keys.captureRhythm) as? Bool ?? true
         caretAnchoringEnabled = defaults.object(forKey: Keys.caretAnchoring) as? Bool ?? true
         kakaoAutomationEnabled = defaults.bool(forKey: Keys.kakaoAutomation)
+        vaultSilentSend = defaults.bool(forKey: Keys.vaultSilentSend)
         let storedDelay = defaults.object(forKey: Keys.chainDelay) as? Double ?? Self.defaultChainDelay
         if storedDelay.isFinite {
             chainDelay = min(max(storedDelay, Self.chainDelayRange.lowerBound), Self.chainDelayRange.upperBound)
@@ -111,6 +120,17 @@ final class AppSettings: ObservableObject {
 
     var isConfigured: Bool {
         !restAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 예전 기본값(example.com)은 죽은 링크였으므로 내장 노트 뷰어 주소로 옮깁니다.
+    static func normalizedLinkBase(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return defaultLinkBase }
+        if let url = URL(string: trimmed),
+           url.host?.lowercased() == "example.com" {
+            return defaultLinkBase
+        }
+        return trimmed
     }
 
     func setRestAPIKey(_ value: String) {

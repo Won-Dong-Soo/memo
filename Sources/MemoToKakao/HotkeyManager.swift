@@ -10,7 +10,7 @@ final class HotkeyManager {
     deinit { unregister() }
 
     @discardableResult
-    func register(keyCode: UInt32, modifiers: UInt32) -> Bool {
+    func register(keyCode: UInt32, modifiers: UInt32, id: UInt32 = 1) -> Bool {
         unregister()
 
         var eventType = EventTypeSpec(
@@ -33,7 +33,7 @@ final class HotkeyManager {
         )
         guard installStatus == noErr else { return false }
 
-        let hotKeyID = EventHotKeyID(signature: signature, id: 1)
+        let hotKeyID = EventHotKeyID(signature: signature, id: id)
         let status = RegisterEventHotKey(
             keyCode,
             modifiers,

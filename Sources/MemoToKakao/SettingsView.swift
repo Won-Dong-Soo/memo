@@ -1,5 +1,8 @@
 import SwiftUI
 import AppKit
+import ApplicationServices
+import UserNotifications
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
@@ -16,6 +19,9 @@ struct SettingsView: View {
     @State private var clientSecretDraft = ""
     @State private var searchQuery = ""
     @State private var vaultMessage: String?
+    @State private var notificationStatus = ""
+    @State private var recordMessage: String?
+    @State private var confirmDeleteAll = false
 
     var body: some View {
         ScrollView {
@@ -26,8 +32,10 @@ struct SettingsView: View {
                 messageCard
                 captureCard
                 outboxCard
+                diagnosticsCard
                 searchCard
                 vaultCard
+                recordsCard
                 actionsCard
 
                 Text("MemoToKakao · Liquid Glass · macOS 27")
@@ -207,8 +215,8 @@ struct SettingsView: View {
                     .textFieldStyle(.roundedBorder)
             }
             Text(L10n.t(
-                "200자를 넘는 메모는 잘라 보내고 전문은 로컬 아카이브에 저장합니다. 링크는 노트 상세 주소로 쓰입니다.",
-                "Notes over 200 characters are trimmed for Kakao; the full text stays in the local archive. The link is used as the note's detail URL."
+                "200자를 넘는 메모는 잘라 보내고, 메시지에는 전문 길이와 함께 링크가 붙습니다. 기본 링크는 이 맥에서 도는 내장 노트 뷰어입니다. 다른 기기에서도 열려면 공개 주소로 바꾸세요.",
+                "Notes over 200 characters are trimmed; the message includes the full length and a link. The default link is the built-in note viewer on this Mac — set a public URL to open it elsewhere."
             ))
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -307,8 +315,8 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
             Text(L10n.t(
-                "전송 실패는 2초·8초·30초·2분·10분 간격으로 최대 5회 재시도하고, 이후에는 본문을 클립보드에 넣고 알림을 띄웁니다. 모든 메모는 로컬 아웃박스에 먼저 저장됩니다.",
-                "Failed sends retry after 2s, 8s, 30s, 2m, and 10m (up to 5 attempts), then the text goes to the clipboard with a notification. Every note is saved locally first."
+                "로그인·키 설정 전에는 메모가 큐에 남아 있다가 연결되면 자동으로 전송됩니다. 실패는 2초·8초·30초·2분·10분 간격으로 최대 5회 재시도하고, 이후에는 본문을 클립보드에 넣고 20초 뒤 원래 클립보드로 돌려놓습니다.",
+                "Memos stay queued until the key and sign-in are ready, then send automatically. Failures retry after 2s, 8s, 30s, 2m, and 10m (up to 5 attempts), then use the clipboard and restore it after 20 seconds."
             ))
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -351,8 +359,162 @@ struct SettingsView: View {
         }
     }
 
+    private var diagnosticsCard: some View {
+        SettingsCard(icon: "stethoscope", title: L10n.t("상태 진단", "Diagnostics")) {
+            VStack(alignment: .leading, spacing: 6) {
+                diagnosticRow(L10n.t("REST API 키", "REST API key"), settings.isConfigured, L10n.t("저장됨", "Saved"), L10n.t("없음", "Missing"))
+                diagnosticRow(L10n.t("카카오 로그인", "Kakao sign-in"), auth.isLoggedIn, L10n.t("로그인됨", "Signed in"), L10n.t("필요", "Required"))
+                diagnosticRow(L10n.t("손쉬운 사용 권한", "Accessibility permission"), AXIsProcessTrusted(), L10n.t("허용됨", "Granted"), L10n.t("없음 (커서·자동 입력 제한)", "Missing (caret/auto-fill limited)"))
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(notificationStatus.contains(L10n.t("허용", "Allowed")) ? Color.green : Color.secondary)
+                        .frame(width: 6, height: 6)
+                    Text(L10n.t("알림: \(notificationStatus)", "Notifications: \(notificationStatus)"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(L10n.t("마지막 전송 상태: \(pipelineStatusText)", "Last delivery status: \(pipelineStatusText)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            let problems = store.notes.filter { ($0.lastError ?? "").isEmpty == false && !$0.isVaultNote }.prefix(4)
+            if !problems.isEmpty {
+                Divider().opacity(0.3)
+                ForEach(Array(problems)) { note in
+                    Text("\(MessageFormatter.timeFormatter.string(from: note.createdAt)) · \(note.lastError ?? "")")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(L10n.t("손쉬운 사용 설정 열기", "Open Accessibility settings")) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .memoGlassButton()
+                .controlSize(.small)
+                Button(L10n.t("상태 새로고침", "Refresh status")) {
+                    refreshNotificationStatus()
+                }
+                .memoGlassButton()
+                .controlSize(.small)
+            }
+        }
+        .task { refreshNotificationStatus() }
+    }
+
+    private func diagnosticRow(_ label: String, _ ok: Bool, _ okText: String, _ badText: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(ok ? Color.green : Color.orange)
+                .frame(width: 6, height: 6)
+            Text("\(label): \(ok ? okText : badText)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var pipelineStatusText: String {
+        let pending = store.pending.count
+        let issues = store.issueCount
+        if issues > 0 { return L10n.t("확인 필요 \(issues)건", "\(issues) need attention") }
+        if pending > 0 { return L10n.t("대기 \(pending)건", "\(pending) pending") }
+        return L10n.t("정상", "OK")
+    }
+
+    private func refreshNotificationStatus() {
+        UNUserNotificationCenter.current().getNotificationSettings { status in
+            let text: String
+            switch status.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                text = L10n.t("허용", "Allowed")
+            case .denied:
+                text = L10n.t("거부됨", "Denied")
+            default:
+                text = L10n.t("미요청", "Not requested")
+            }
+            Task { @MainActor in notificationStatus = text }
+        }
+    }
+
+    private var recordsCard: some View {
+        SettingsCard(icon: "externaldrive", title: L10n.t("기록 관리", "Records")) {
+            HStack(spacing: 10) {
+                Text(L10n.t("메모 \(store.notes.count)건", "\(store.notes.count) memos"))
+                    .font(.callout)
+                Text(L10n.t("볼트 \(store.vaultCount)건", "\(store.vaultCount) vaulted"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(L10n.t("Markdown 내보내기…", "Export Markdown…")) {
+                    exportRecords()
+                }
+                .memoGlassButton()
+                Button(role: .destructive) {
+                    confirmDeleteAll = true
+                } label: {
+                    Text(L10n.t("기록 전부 삭제", "Delete all records"))
+                }
+                .memoGlassButton()
+                .controlSize(.small)
+            }
+            if let recordMessage {
+                Text(recordMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(L10n.t(
+                "내보내기에는 잘린 메모의 전문이 포함되며, 볼트 본문은 포함되지 않습니다. 삭제는 아카이브와 볼트 파일까지 함께 지웁니다.",
+                "Exports include the full text of trimmed memos; vault bodies are excluded. Deleting removes archive and vault files too."
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .confirmationDialog(
+            L10n.t("기록을 모두 삭제할까요?", "Delete all records?"),
+            isPresented: $confirmDeleteAll,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.t("모두 삭제", "Delete all"), role: .destructive) {
+                store.deleteAll()
+                recordMessage = L10n.t("로컬 기록을 모두 삭제했습니다.", "Deleted all local records.")
+            }
+            Button(L10n.t("취소", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.t("카카오톡에 이미 전송된 메시지는 지워지지 않습니다.", "Messages already sent to KakaoTalk are not removed."))
+        }
+    }
+
+    private func exportRecords() {
+        let panel = NSSavePanel()
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyyMMdd-HHmm"
+        panel.nameFieldStringValue = "MemoToKakao-\(stamp.string(from: Date())).md"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try store.exportMarkdown().write(to: url, atomically: true, encoding: .utf8)
+            recordMessage = L10n.t("내보냈습니다: \(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
+        } catch {
+            recordMessage = L10n.t("내보내기 실패: \(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+        }
+    }
+
     private var vaultCard: some View {
         SettingsCard(icon: "lock.fill", title: L10n.t("프라이버시 볼트", "Privacy vault")) {
+            Toggle(L10n.t("볼트 메모는 카톡에 아무것도 보내지 않기", "Send nothing to Kakao for vault memos"), isOn: $settings.vaultSilentSend)
+            Text(L10n.t(
+                "켜면 #private/#vault 메모는 전송 기록조차 남기지 않고 로컬 암호화 볼트에만 저장합니다.",
+                "When on, #private/#vault memos leave no trace in Kakao and stay only in the encrypted local vault."
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
             let vaultNotes = store.notes.filter { $0.isVaultNote }
             if vaultNotes.isEmpty {
                 Text(L10n.t("볼트에 저장된 메모가 없습니다.", "No vaulted notes yet."))
@@ -427,6 +589,7 @@ struct SettingsView: View {
         switch state {
         case .queued: return L10n.t("대기", "Queued")
         case .sending: return L10n.t("전송 중", "Sending")
+        case .uncertain: return L10n.t("확인 필요", "Needs confirmation")
         case .sent: return L10n.t("완료", "Sent")
         case .failed: return L10n.t("실패", "Failed")
         case .manual: return L10n.t("수동", "Manual")

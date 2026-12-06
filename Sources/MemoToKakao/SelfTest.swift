@@ -183,6 +183,117 @@ enum SelfTest {
             ) == 0
         )
 
+        // ⑭ 기록 회수: 잘린 본문의 전문 길이 안내, 링크 기본값 이전
+        let tailFormatted = MessageFormatter.format(
+            note: longNote,
+            linkBase: AppSettings.defaultLinkBase,
+            frontApp: nil
+        )
+        check("formatter shows full length tail", tailFormatted.text.contains("400"), tailFormatted.text)
+        check("formatter still fits 200 with tail", tailFormatted.text.count <= 200, "\(tailFormatted.text.count)")
+        check(
+            "legacy example.com link migrates",
+            AppSettings.normalizedLinkBase("https://example.com/n") == AppSettings.defaultLinkBase
+        )
+        check(
+            "custom link base kept",
+            AppSettings.normalizedLinkBase("https://notes.example.dev/n") == "https://notes.example.dev/n"
+        )
+
+        // 아웃박스 분리 저장 + 손상 파일 보존
+        let splitDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memotokakao-split-\(UUID().uuidString)")
+        let splitStore = OutboxStore(directory: splitDirectory)
+        let splitNote = splitStore.enqueue(body: "분리 저장 테스트")
+        splitStore.markSent(id: splitNote.id, externalID: "msg-2", tier: "api")
+        check(
+            "sent notes leave the active outbox",
+            (try? String(contentsOf: splitDirectory.appendingPathComponent("outbox.json"), encoding: .utf8))?.contains(splitNote.id.uuidString) == false
+        )
+        check(
+            "sent archive file exists",
+            FileManager.default.fileExists(atPath: splitDirectory.appendingPathComponent("sent.json").path)
+        )
+        let splitReloaded = OutboxStore(directory: splitDirectory)
+        check("sent notes merge on reload", splitReloaded.sentCount == 1, "\(splitReloaded.sentCount)")
+        try? FileManager.default.removeItem(at: splitDirectory)
+
+        // 예전 단일 outbox.json에 섞여 있던 전송 완료 기록의 분리 이전
+        let legacyDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memotokakao-legacy-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: legacyDirectory, withIntermediateDirectories: true)
+        var legacyNote = Note(body: "예전 전송 완료")
+        legacyNote.state = .sent
+        let legacyEncoder = JSONEncoder()
+        legacyEncoder.dateEncodingStrategy = .iso8601
+        if let legacyData = try? legacyEncoder.encode([legacyNote]) {
+            try? legacyData.write(to: legacyDirectory.appendingPathComponent("outbox.json"), options: .atomic)
+        }
+        let legacyStore = OutboxStore(directory: legacyDirectory)
+        check("legacy sent notes migrate", legacyStore.sentCount == 1, "\(legacyStore.sentCount)")
+        check(
+            "legacy migration writes sent archive",
+            FileManager.default.fileExists(atPath: legacyDirectory.appendingPathComponent("sent.json").path)
+        )
+        let legacyReload = OutboxStore(directory: legacyDirectory)
+        check("legacy sent survives reload", legacyReload.sentCount == 1, "\(legacyReload.sentCount)")
+        check("legacy sent removed from active outbox", legacyReload.pending.isEmpty)
+        try? FileManager.default.removeItem(at: legacyDirectory)
+
+        let corruptDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memotokakao-corrupt-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: corruptDirectory, withIntermediateDirectories: true)
+        let corruptFile = corruptDirectory.appendingPathComponent("outbox.json")
+        let corruptPayload = "{ this is not valid json"
+        try? corruptPayload.write(to: corruptFile, atomically: true, encoding: .utf8)
+        let corruptStore = OutboxStore(directory: corruptDirectory)
+        let backups = (try? FileManager.default.contentsOfDirectory(atPath: corruptDirectory.path))?
+            .filter { $0.contains(".corrupt-") } ?? []
+        check("corrupt outbox is preserved", backups.count == 1, "\(backups)")
+        if let backup = backups.first {
+            let saved = try? String(contentsOf: corruptDirectory.appendingPathComponent(backup), encoding: .utf8)
+            check("corrupt backup keeps original bytes", saved == corruptPayload)
+        }
+        check("corrupt outbox reports an error", corruptStore.lastError != nil)
+        try? FileManager.default.removeItem(at: corruptDirectory)
+
+        // 기록 삭제·내보내기
+        let recordsDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memotokakao-records-\(UUID().uuidString)")
+        let recordsStore = OutboxStore(directory: recordsDirectory)
+        let recordNote = recordsStore.enqueue(body: "삭제할 메모 본문")
+        recordsStore.archiveOverflow("삭제할 메모의 전문", for: recordNote.id)
+        recordsStore.enqueue(body: "내보내기 본문 확인")
+        check("export includes body", recordsStore.exportMarkdown().contains("내보내기 본문 확인"))
+        check("export includes archived text", recordsStore.exportMarkdown().contains("삭제할 메모의 전문"))
+        recordsStore.delete(id: recordNote.id)
+        check("delete removes note", recordsStore.note(id: recordNote.id) == nil)
+        check("delete removes archive", recordsStore.archiveText(for: recordNote.id) == nil)
+        try? FileManager.default.removeItem(at: recordsDirectory)
+
+        // 불확실 상태와 중복 방지, 체이닝 스레드
+        let stateDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("memotokakao-state-\(UUID().uuidString)")
+        let stateStore = OutboxStore(directory: stateDirectory)
+        let ambiguous = stateStore.enqueue(body: "응답 유실 메모")
+        stateStore.markUncertain(id: ambiguous.id, reason: "응답 없음")
+        check(
+            "uncertain excludes auto retry",
+            !stateStore.pending.contains { $0.id == ambiguous.id }
+        )
+        check("uncertain needs attention", stateStore.issueCount == 1)
+        let duplicateTarget = stateStore.enqueue(body: "중복 본문")
+        stateStore.markSent(id: duplicateTarget.id, externalID: "m", tier: "api")
+        check(
+            "duplicate recent body detected",
+            stateStore.isRecentlySent(body: "중복 본문", excluding: UUID())
+        )
+        let threaded = stateStore.enqueue(body: "이어 쓴 메모")
+        stateStore.update(id: threaded.id) { $0.threadID = duplicateTarget.id }
+        let threadedReload = OutboxStore(directory: stateDirectory)
+        check("thread id survives reload", threadedReload.note(id: threaded.id)?.threadID == duplicateTarget.id)
+        try? FileManager.default.removeItem(at: stateDirectory)
+
         // 링크 오버라이드 + 볼트 마스킹
         var overrideNote = Note(body: "메모")
         overrideNote.linkOverride = "https://example.com/x"

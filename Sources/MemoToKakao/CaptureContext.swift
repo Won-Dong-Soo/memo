@@ -9,11 +9,38 @@ enum CaptureContext {
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
         let name = app.localizedName
         var title: String?
+        var url: String?
+        var filePath: String?
         if includeWindowTitle, AXIsProcessTrusted() {
             title = windowTitle(pid: app.processIdentifier)
+            if let document = documentLocation(pid: app.processIdentifier) {
+                if document.lowercased().hasPrefix("file://") {
+                    filePath = URL(string: document)?.path ?? document
+                } else {
+                    url = document
+                }
+            }
         }
-        if (name ?? "").isEmpty && title == nil { return nil }
-        return NoteContext(appName: name, windowTitle: title)
+        if (name ?? "").isEmpty && title == nil && url == nil && filePath == nil { return nil }
+        return NoteContext(appName: name, windowTitle: title, url: url, filePath: filePath)
+    }
+
+    /// 브라우저·편집기가 노출하는 문서 위치(AXDocument). 없으면 nil.
+    private static func documentLocation(pid: pid_t) -> String? {
+        let axApp = AXUIElementCreateApplication(pid)
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &windowValue) == .success,
+              let windowValue else { return nil }
+        let window = unsafeBitCast(windowValue, to: AXUIElement.self)
+        for attribute in ["AXDocument", "AXURL"] {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(window, attribute as CFString, &value) == .success,
+               let text = value as? String,
+               !text.isEmpty {
+                return text
+            }
+        }
+        return nil
     }
 
     private static func windowTitle(pid: pid_t) -> String? {

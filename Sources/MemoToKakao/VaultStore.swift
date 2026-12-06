@@ -45,6 +45,10 @@ enum VaultStore {
         FileManager.default.fileExists(atPath: fileURL(id).path)
     }
 
+    static func delete(id: UUID) {
+        try? FileManager.default.removeItem(at: fileURL(id))
+    }
+
     private static func fileURL(_ id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString).bin")
     }

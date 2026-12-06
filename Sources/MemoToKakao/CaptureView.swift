@@ -7,12 +7,14 @@ final class CaptureViewModel: ObservableObject {
     @Published var isHolding = false
     @Published var holdProgress: Double = 1
     @Published var contextLabel: String?
+    @Published var threadHint: String?
 
     func prepareForShow(prefill: String = "") {
         text = prefill
         focusToken = UUID()
         isHolding = false
         holdProgress = 1
+        threadHint = nil
     }
 
     var charCount: Int { text.count }
@@ -101,6 +103,12 @@ struct CaptureRootView: View {
                     Text(L10n.t("\(label)에서 캡처", "Captured from \(label)"))
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                if let hint = model.threadHint, !hint.isEmpty {
+                    Text(L10n.t("↳ 이전 메모: \(hint)", "↳ Continued from: \(hint)"))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.accentColor.opacity(0.85))
                         .lineLimit(1)
                 }
             }
