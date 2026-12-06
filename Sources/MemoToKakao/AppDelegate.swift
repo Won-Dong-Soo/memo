@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var quitMenuItem: NSMenuItem!
     private var capture: CapturePanelController!
     private var settingsWindow: NSWindow?
+    private var glassControlsInstalled = false
     private var lastHotkeyAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -203,6 +204,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+
+        // 표준 신호등을 같은 자리의 Liquid Glass 버튼으로 교체합니다.
+        if let window = settingsWindow, !glassControlsInstalled {
+            glassControlsInstalled = true
+            installGlassWindowControls(on: window)
+        }
     }
 
     private func login() {
